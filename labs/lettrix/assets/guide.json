@@ -1,0 +1,19 @@
+{
+  "lessons": [
+    {"tab":"Move","title":"Line it up","body":"Swipe right once to move the X one column past the A. Swipe left to move it back.","keys":"← or → to move"},
+    {"tab":"Flip","title":"Find the T","body":"Tap the board to change the falling letter. Each piece has four choices. Keep tapping to cycle through them.","keys":"A to go back, D to flip forward"},
+    {"tab":"Drop","title":"Finish CAT","body":"Swipe down to drop the T beside the A. It lands in its current column, even if your swipe goes a little sideways.","keys":"↓ or Space to drop"},
+    {"tab":"Clear","title":"Watch CAT pop","body":"Make a word of three or more letters, left to right or top to bottom. It clears automatically. An underline gives you a moment to add another letter.","keys":""}
+  ],
+  "bonuses": [
+    {"title":"Crossing words","body":"Share a letter between two words to double both scores. CAT and TEA crossing at T earn 400 points together."},
+    {"title":"Chain reactions","body":"If falling letters make another word, it scores double. The next clear scores triple, and so on."},
+    {"title":"Empty board","body":"Clear every letter for an extra 5,000 points."},
+    {"title":"Overlapping words","body":"When words overlap in the same direction, only the highest-scoring combination counts."}
+  ],
+  "levels": [
+    {"title":"Picking up speed","body":"Every five words take you up a level. Letters fall faster until you reach level 12."},
+    {"title":"Leave room","body":"Keep the top row clear. If a column fills up, the round ends."},
+    {"title":"Your words","body":"Open Words from the pause menu to revisit this round, browse your collection or look up a definition."}
+  ]
+}

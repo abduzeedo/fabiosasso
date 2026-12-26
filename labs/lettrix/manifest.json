@@ -1,18 +1,10 @@
 {
-    "name": "LETTRIX",
-    "short_name": "LETTRIX",
-    "start_url": "./index.html",
-    "scope": "./",
-    "display": "standalone",
-    "background_color": "#B5AFAC",
-    "theme_color": "#B5AFAC",
-    "orientation": "portrait",
-    "icons": [
-        {
-            "src": "icon.svg",
-            "sizes": "512x512",
-            "type": "image/svg+xml",
-            "purpose": "any maskable"
-        }
-    ]
+  "name": "Lettrix",
+  "short_name": "Lettrix",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f5f0e5",
+  "theme_color": "#f5f0e5",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
 }
