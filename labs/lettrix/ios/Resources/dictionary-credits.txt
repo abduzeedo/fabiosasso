@@ -1,4 +1,4 @@
-LETTRIX • English dictionary
+DROPCASE • English dictionary
 
 The game shows a selected meaning for each playable spelling. Some entries
 are regional, historical or specialized. Additional senses and the history
@@ -12,7 +12,7 @@ Extracted via Kaikki.org and Wiktextract by Tatu Ylönen and contributors
 https://kaikki.org/dictionary/English/index.html
 https://github.com/tatuylonen/wiktextract
 
-The Wiktionary material was selected, reformatted and adapted for Lettrix.
+The Wiktionary material was selected, reformatted and adapted for Dropcase.
 Inflections and spelling variants have been linked to root meanings.
 The adapted material and original supplemental definitions are available
 under Creative Commons Attribution-ShareAlike 4.0 International.

@@ -68,7 +68,7 @@ export function glyphsFor(raw, style) {
 
 export function headline(glyphs, style) {
   const spec = posters[style];
-  const letters = [...'LETTRIX'];
+  const letters = [...'DROPCASE'];
   const gap = style === 'gloss' ? 0.083 : style === 'punch' ? 0.024 : 0.057;
   const width = letters.reduce((n, letter) => n + glyphs[letter].width + gap, -gap);
   const sx = Math.min(6.02 / width, 1.65);
@@ -82,7 +82,7 @@ export function headline(glyphs, style) {
       letter,
       x: x + 2.5,
       y: 0.45 + spec.pitch * Math.sin(i * 2.2) * 0.42,
-      rz: [-0.8, 0.5, -0.2, 0.3, -0.68, 0.38, 0.75][i] * spec.pitch,
+      rz: [-0.8, 0.5, -0.2, 0.3, -0.68, 0.38, -0.42, 0.75][i] * spec.pitch,
       rx: 0,
       ry: 0,
       z: 0,

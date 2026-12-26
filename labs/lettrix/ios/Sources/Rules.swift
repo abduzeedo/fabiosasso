@@ -31,6 +31,7 @@ struct Receipt {
     var words: [String]
     var total: Int
     var bonus: Int
+    var daily = false
 }
 
 struct Lexicon {
@@ -65,6 +66,14 @@ struct Round {
     var active: Piece?
     var queue: [[Character]] = []
     var ready = Match()
+    let roundID = UUID().uuidString
+    let day: Int
+    let challenge: Bool
+    private var turn = 0
+    var clue: String { RankingsConfig.shared?.clue(day) ?? "" }
+    var target: String { RankingsConfig.shared?.target(day) ?? "" }
+    var hit = false
+    var moves = ""
     var score = 0
     var found: [String] = []
     private var bag: [Character] = []
@@ -77,13 +86,21 @@ struct Round {
     var level: Int { min(12, 1 + found.count / 5) }
     var full: Bool { board.prefix(Self.columns).contains { $0 != nil } }
 
-    init(lexicon: Lexicon) {
+    init(lexicon: Lexicon, challenge: Bool = false, day: Int = RankingsConfig.day) {
+        self.day = day
+        self.challenge = challenge
         self.lexicon = lexicon
-        queue = opening()
+        if challenge {
+            for _ in 0..<3 { queue.append(deal()) }
+        } else { queue = opening() }
         spawn()
     }
 
     private mutating func deal() -> [Character] {
+        if challenge, let config = RankingsConfig.shared {
+            defer { turn += 1 }
+            return config.hand(day: day, turn: turn)
+        }
         if bag.isEmpty {
             bag = (Array("AAABCDEEEEFGHIIIJKLLMNNNOOOPRRRSSSTTTTUUW") + ["QXVYZ".randomElement()!]).shuffled()
         }
@@ -120,7 +137,7 @@ struct Round {
         guard !full else { return }
         var faces = queue.removeFirst()
         queue.append(deal())
-        if dryDrops >= (level < 4 ? 3 : 5) {
+        if !challenge && dryDrops >= (level < 4 ? 3 : 5) {
             if let rescue = rescueFace(faces) { faces[3] = rescue }
             dryDrops = 0
         }
@@ -167,6 +184,7 @@ struct Round {
         guard let piece = active else { return }
         let index = floor(piece.column) * Self.columns + piece.column
         guard board.indices.contains(index) else { return }
+        moves += String(piece.column) + String(piece.letter)
         board[index] = Tile(letter: piece.letter, id: piece.id)
         active = nil
         ready = scan(board)
@@ -230,7 +248,10 @@ struct Round {
             }
         }
         let bonus = next.allSatisfy { $0 == nil } ? 5_000 : 0
-        let receipt = Receipt(words: ready.words.map(\.text), total: ready.points * chain + bonus, bonus: bonus)
+        moves += "!"
+        let extra = hit ? 0 : ready.words.first { $0.text == target }?.points ?? 0
+        if extra > 0 { hit = true }
+        let receipt = Receipt(words: ready.words.map(\.text), total: (ready.points + extra) * chain + bonus, bonus: bonus, daily: extra > 0)
         found += receipt.words
         score += receipt.total
         board = next

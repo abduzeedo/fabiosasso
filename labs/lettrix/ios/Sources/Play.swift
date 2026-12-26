@@ -113,7 +113,7 @@ final class Play {
 
     enum Input { case left, right, back, flip, drop }
 
-    init(lexicon: Lexicon) { run = Round(lexicon: lexicon) }
+    init(lexicon: Lexicon, challenge: Bool = false) { run = Round(lexicon: lexicon, challenge: challenge) }
 
     func input(_ input: Input) {
         guard !paused, !over else { return }

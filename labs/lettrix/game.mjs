@@ -1,3 +1,4 @@
+import { rankings, newID } from './rankings.mjs';
 import { posters } from './posters.mjs';
 import { Run, WIDTH, HEIGHT, POINTS, column, row, index, matches } from './rules.mjs';
 import { createRenderer } from './type.mjs?v=9';
@@ -33,7 +34,8 @@ const well = $('#well'),
   status = $('#status');
 const number = (n) => n.toLocaleString('en-US');
 const reduce = matchMedia('(prefers-reduced-motion: reduce)');
-let guide,
+let rankingConfig,
+  guide,
   dictionary,
   motion,
   run,
@@ -49,6 +51,7 @@ let now = 0,
   page = '',
   parentPage = '',
   bestAtStart = best;
+let pendingMode = null;
 let hasStarted = false,
   downSince = 0,
   displayed = -1;
@@ -56,12 +59,21 @@ let lastClear = null,
   extended = false;
 const canPlay = () => ['play', 'extend'].includes(mode);
 const EXTEND_MS = 1250;
+const styles = $('.styles');
 const choices = [...document.querySelectorAll('[data-choice]')];
 const address = new URL(location.href);
 const validStyle = (style) => Object.hasOwn(posters, style);
 const selected = address.searchParams.get('poster');
 const saved = storage.get('poster');
 let currentStyle = validStyle(selected) ? selected : validStyle(saved) ? saved : 'gloss';
+
+function arrive(element, theme = false) {
+  if (reduce.matches) return;
+  element.animate([
+    { opacity: theme ? 0.6 : 0.25, transform: theme ? 'scale(.94)' : 'translateY(14px)' },
+    { opacity: 1, transform: 'none' },
+  ], { duration: theme ? 360 : 245, easing: 'cubic-bezier(.2,.85,.34,1.15)' });
+}
 
 function selectPoster(style, initial = false) {
   if (!validStyle(style)) return;
@@ -71,8 +83,9 @@ function selectPoster(style, initial = false) {
   for (const b of choices) b.setAttribute('aria-pressed', String(b.dataset.choice === style));
   if (page === 'pause') motion.restoreBoard();
   motion?.setPoster(style, now, !initial);
-  if (page === 'pause') motion.showType($('#content .specimen'), 'PAUSED');
+  if (page === 'pause') motion.showType($('#content .specimen'), hasStarted ? 'PAUSED' : 'SETTINGS');
   if (!initial) {
+    arrive(modal.open ? $('.page') : $('#game'), true);
     storage.set('poster', style);
     address.searchParams.set('poster', style);
     history.replaceState(null, '', address);
@@ -124,7 +137,8 @@ function statusMessage(text = '') {
 
 let entries,
   noteStart = 0,
-  nextNote = Infinity;
+  nextNote = Infinity,
+  hintUntil = 0;
 
 function showMeaning(proof) {
   const note = $('#meaning');
@@ -148,6 +162,7 @@ function showMeaning(proof) {
 }
 
 function panel(receipt = null) {
+
   const { words, points } = run.ready;
   // Only hint at a play in the column the player is already aiming at.
   let preview = null;
@@ -165,8 +180,18 @@ function panel(receipt = null) {
   const shown = proof?.words || preview?.words || words;
   const text = shown.map((w) => w.text).join(' + ');
   const idle = !text;
+  const clue = $('#clue'), bulb = $('#daily-hint');
+  const available = run.challenge && !run.hit;
+  const visible = available && now < hintUntil;
+  clue.hidden = !visible;
+  bulb.hidden = !available || visible;
+  $('#proof').classList.toggle('with-hint', !bulb.hidden && !idle);
+  if (visible) {
+    $('#meaning').hidden = true;
+    $('#match').hidden = true;
+  }
   let label = '';
-  if (proof) label = 'Cleared';
+  if (proof) label = proof.daily ? 'Daily ×2' : 'Cleared';
   else if (preview) label = mode === 'extend' ? 'Quick drop' : 'On drop';
   else if (points)
     label = mode === 'extend' || mode === 'land' ? 'Matched' : canPlay() ? 'On board' : 'Clearing';
@@ -177,8 +202,10 @@ function panel(receipt = null) {
   $('#words').textContent = compact ? shown[0].text + ' + ' + (shown.length - 1) + ' more' : text;
   $('#words').classList.toggle('compact', text.length > 8);
   $('#reading').title = text;
+  const extra = run.hit ? 0 : (shown.find(word => word.text === run.target)?.points ?? 0);
+  const estimate = ((preview?.points ?? points) + extra) * multiplier;
   $('#points').textContent =
-    idle || (proof && scoreAward) ? '' : '+' + number(proof?.total ?? preview?.points ?? points * multiplier);
+    idle || (proof && scoreAward) ? '' : '+' + number(proof?.total ?? estimate);
   $('#multiplier').textContent = proof?.bonus
     ? 'Board cleared!'
     : multiplier > 1
@@ -211,8 +238,23 @@ function panel(receipt = null) {
   motion.dirty = true;
 }
 
-function reset(splash = false) {
-  run = new Run(dictionary);
+function dailyLabel() {
+  const word = rankingConfig.words[Math.floor(Date.now()/86400000) % rankingConfig.words.length];
+  const hint = rankingConfig.clues[word] + ' · ' + word.length + ' letters';
+  if ($('.daily-link small').textContent !== hint) $('.daily-link small').textContent = hint;
+  if (mode === 'splash') run.clue = hint;
+}
+
+function reset(splash = false, challenge = false) {
+  const day = Math.floor(Date.now()/86400000);
+  run = new Run(dictionary, Math.random, challenge ? {config:rankingConfig,day} : null);
+  run.day = day;
+  run.target = rankingConfig.words[run.day % rankingConfig.words.length];
+  run.roundID = newID();
+  dailyLabel();
+  hintUntil = challenge ? now + 6000 : 0;
+  run.clue = rankingConfig.clues[run.target] + ' · ' + run.target.length + ' letters';
+  $('#clue').textContent = run.clue;
   bestAtStart = best;
   mode = splash ? 'splash' : 'play';
   hasStarted = !splash;
@@ -227,8 +269,8 @@ function reset(splash = false) {
   statusMessage();
   motion.reset(now, splash);
   if (splash) {
-    well.setAttribute('aria-label', 'Lettrix');
-    key('start').disabled = false;
+    well.setAttribute('aria-label', 'Dropcase');
+    key('start').disabled = key('daily').disabled = false;
     return;
   }
   panel();
@@ -287,6 +329,7 @@ function commit() {
   const { board, level } = run;
   const receipt = run.clear(chain);
   extended = false;
+  hintUntil = 0;
   lastClear = receipt;
   noteStart = now;
   if (!entries)
@@ -395,7 +438,7 @@ function frame(t) {
       pacing.sort((a, b) => a - b);
       const mean = pacing.reduce((sum, x) => sum + x, 0) / pacing.length;
       console.info(
-        'Lettrix frames',
+        'Dropcase frames',
         motion.renderer.mode,
         mean.toFixed(2) + 'ms mean',
         pacing[170].toFixed(2) + 'ms p95',
@@ -410,7 +453,10 @@ function frame(t) {
     advance(delta);
     if (pending.length && canPlay()) handle(pending.shift());
     score(now);
-    if (now >= nextNote) panel();
+    if (hintUntil && now >= hintUntil) {
+      hintUntil = 0;
+      panel();
+    } else if (now >= nextNote) panel();
     if (!modal.open) motion.draw(run, mode, now);
   }
   if (modal.open) motion.interlude.draw(t, reduce.matches);
@@ -451,8 +497,8 @@ function summary(content, actions, over) {
     item.append(title, detail);
     stats.append(item);
   }
-  if (!over) stat('Score', number(run.score));
-  stat('Words', number(run.count));
+  if (!over && hasStarted) stat('Score', number(run.score));
+  stat('Words', number(hasStarted ? run.count : book.size));
   if (over) stat('Level', run.level);
   const longest = run.history.reduce((a, b) => (a.length >= b.text.length ? a : b.text), '');
   if (over && longest) stat('Longest', longest);
@@ -464,8 +510,13 @@ function summary(content, actions, over) {
   const links = document.createElement('div');
   links.className = 'links';
   if (over) {
-    links.append(actionButton('Word collection', 'history', 'book'));
-    actions.append(actionButton('Play again', 'new', 'again', true), links);
+    links.className = 'home-tools';
+    links.append(actionButton('Words', 'history'), actionButton(run.score && !run.posted ? 'Post score' : 'Rankings', 'rankings'));
+    actions.append(
+      actionButton(run.challenge ? 'Retry daily' : 'Play again', 'new', null, true),
+      actionButton(run.challenge ? 'Play regular game' : 'Daily Challenge', run.challenge ? 'start' : 'daily'),
+      links,
+    );
   } else {
     const meter = document.createElement('div');
     meter.className = 'level-meter';
@@ -481,14 +532,15 @@ function summary(content, actions, over) {
       if (i < progress) segment.className = 'filled';
       meter.append(segment);
     }
-    content.prepend(meter);
+    if (hasStarted) content.prepend(meter);
     const row = document.createElement('div');
     row.className = 'resume-row';
     const restart = actionButton('', 'restart', 'again', true);
     restart.className = 'key';
     restart.setAttribute('aria-label', 'Start over');
     restart.title = 'Start over';
-    row.append(actionButton('Resume', 'close', 'play', true), restart);
+    if (hasStarted) row.append(actionButton('Resume', 'close', 'play', true), restart);
+    else row.append(actionButton('Done', 'close', null, true));
     const feedback = document.createElement('div');
     feedback.className = 'feedback';
     for (const name of ['Sound', 'Haptics']) {
@@ -502,7 +554,10 @@ function summary(content, actions, over) {
       actionButton('Words', 'history'),
       actionButton('Info', 'info'),
     );
-    actions.append(row, feedback, links);
+    const settings = document.createElement('div');
+    settings.className = 'settings-panel';
+    settings.append(feedback, styles);
+    actions.append(settings, links, row);
     if (typeof navigator.vibrate !== 'function') {
       const note = document.createElement('small');
       note.id = 'haptics-note';
@@ -512,7 +567,7 @@ function summary(content, actions, over) {
     }
     updateSound();
   }
-  motion.showType(specimen, over ? number(run.score) : 'PAUSED');
+  motion.showType(specimen, over ? number(run.score) : hasStarted ? 'PAUSED' : 'SETTINGS');
 }
 
 function showGuide(content, help) {
@@ -527,16 +582,48 @@ function showGuide(content, help) {
   const tabs = append(content, 'div', '', 'tabs');
   const buttons = labels.map((label, i) => {
     const button = append(tabs, 'button', label);
-    button.onclick = () => select(i);
+    if (help) button.disabled = true;
+    else button.onclick = () => select(i);
     return button;
   });
   const body = append(content, 'div', '', 'guide-body');
-  if (help) {
-    const demo = append(body, 'div', '', 'specimen');
-    demo.setAttribute('aria-hidden', 'true');
-    motion.showType(demo, 'CAT', true);
-  }
+  const demo = help ? append(body, 'div', '', 'specimen') : null;
   const copy = append(body, 'div', '', 'guide-copy');
+  if (demo) {
+    copy.setAttribute('aria-live', 'polite');
+    demo.tabIndex = 0;
+    demo.setAttribute('role', 'button');
+    motion.showType(demo, 'CAT', true);
+    const steps = ['right', 'flip', 'drop'];
+    const practice = (action) => {
+      const index = motion.interlude.lesson;
+      if (index >= steps.length || steps[index] !== action) return;
+      sound.play(['move', 'flip', 'land'][index]);
+      select(index + 1);
+    };
+    let start;
+    demo.onpointerdown = (e) => {
+      if (!e.isPrimary || e.button !== 0) return;
+      demo.setPointerCapture(e.pointerId);
+      start = { id: e.pointerId, x: e.clientX, y: e.clientY, time: e.timeStamp, travel: 0 };
+    };
+    demo.onpointermove = (e) => {
+      if (start?.id === e.pointerId)
+        start.travel = Math.max(start.travel, Math.hypot(e.clientX - start.x, e.clientY - start.y));
+    };
+    demo.onlostpointercapture = demo.onpointercancel = () => { start = null; };
+    demo.onpointerup = (e) => {
+      if (start?.id !== e.pointerId) return;
+      const dx = e.clientX - start.x, dy = e.clientY - start.y;
+      const tap = Math.max(start.travel, Math.hypot(dx, dy)) <= 10 && e.timeStamp - start.time < 400;
+      start = null;
+      practice(tap ? 'flip' : swipeAction(dx, dy));
+    };
+    demo.onclick = (e) => {
+      if (e.detail === 0) practice(steps[motion.interlude.lesson]);
+    };
+    demo.addEventListener('practice', (e) => practice(e.detail));
+  }
   function entry(item) {
     append(copy, 'h3', item.title);
     append(copy, 'p', item.body);
@@ -551,17 +638,25 @@ function showGuide(content, help) {
     copy.replaceChildren();
     if (help) {
       motion.interlude.replay(index);
+      demo.querySelector('.practice-hand')?.remove();
+      if (index < 3) {
+        const hand = append(demo, 'span', '', 'practice-hand');
+        hand.dataset.step = index;
+        hand.setAttribute('aria-hidden', 'true');
+        hand.innerHTML = '<svg viewBox="-2 0 61 61"><path d="M12 30 L3 13 Q0 6 6 5 Q9 4 12 9 L20 21 Q21 15 27 18 Q30 13 36 17 Q40 14 44 19 L51 30 Q57 40 50 48 L38 56 Q31 59 22 52 L5 42 Q-1 36 5 32 Q8 30 15 34 Z" /></svg>';
+      }
       entry(guide.lessons[index]);
       const nav = append(copy, 'div', '', 'lesson-nav');
       const last = index === labels.length - 1;
-      append(nav, 'button', last ? 'Got it' : 'Next   →').onclick = () => {
-        if (last) return closePage();
-        select(index + 1);
-        buttons[index + 1].focus({ preventScroll: true });
-      };
-      append(nav, 'button', 'Replay').onclick = () => motion.interlude.replay(index);
+      demo.setAttribute('aria-label', guide.lessons[index].title);
+      demo.tabIndex = last ? -1 : 0;
+      if (last) {
+        storage.set('didPractice', 'yes');
+        append(nav, 'button', pendingMode ? 'Play' : 'Got it').onclick = closePage;
+      }
+      append(nav, 'button', 'Replay').onclick = () => select(0);
     } else if (index === 0) {
-      row('Score  ' + number(run.score), 'Level  ' + run.level);
+      if (hasStarted) row('Score  ' + number(run.score), 'Level  ' + run.level);
       for (let i = 3; i < POINTS.length; i++) row(i + ' letters', number(POINTS[i]) + ' pts');
     } else {
       (index === 1 ? guide.bonuses : guide.levels).forEach(entry);
@@ -582,24 +677,29 @@ function showPage(name, from = '') {
   page = name;
   parentPage = from;
   modal.dataset.page = name;
+  modal.classList.toggle('settings', name === 'pause' && !hasStarted);
   const content = $('#content'),
     actions = $('#actions'),
     heading = $('#heading');
   heading.textContent = {
-    over: 'Game over',
-    pause: 'Paused',
+    over: run.challenge ? (run.hit ? 'You found ' : 'The word was ') + run.target : 'Game over',
+    pause: hasStarted ? 'Paused' : 'Settings',
     history: 'Words',
+    rankings: 'Rankings',
     help: 'How to play',
     info: 'Info',
     restart: 'Start over?',
   }[name];
+  heading.classList.toggle('daily-result', name === 'over' && run.challenge);
   const dismiss = modal.querySelector('.close');
   dismiss.classList.toggle('back', Boolean(from));
+  dismiss.classList.toggle('skip', Boolean(pendingMode));
   dismiss.hidden = ['over', 'pause', 'restart'].includes(name);
   dismiss.setAttribute(
     'aria-label',
     from === 'over' ? 'Back to score' : from === 'pause' ? 'Back to pause' : 'Close',
   );
+  if (pendingMode) dismiss.setAttribute('aria-label', 'Skip');
   dismiss.querySelector('use').setAttribute('href', from ? '#arrow' : '#close');
   content.replaceChildren();
   actions.replaceChildren();
@@ -608,16 +708,19 @@ function showPage(name, from = '') {
     summary(content, actions, name === 'over');
   } else if (name === 'help' || name === 'info') {
     showGuide(content, name === 'help');
-    if (!hasStarted) actions.append(actionButton('Play', 'start', 'play', true));
+    if (!hasStarted && !from && !pendingMode) actions.append(actionButton('Play', 'start', null, true));
   } else if (name === 'restart') {
     content.textContent = 'Your saved words and personal best will carry over.';
     actions.append(
       actionButton('Keep playing', 'resume', 'play', true),
       actionButton('Start over', 'new', 'again'),
     );
+  } else if (name === 'rankings') {
+    rankings(content, rankingConfig, run, storage, from === 'over');
   } else if (name === 'history') {
     book.open(content, run.history, dictionary);
   }
+  arrive($('.page'));
   modal.scrollTop = 0;
   content.scrollTop = 0;
   heading.focus({ preventScroll: true });
@@ -626,12 +729,22 @@ function showPage(name, from = '') {
 function hidePage() {
   motion.restoreBoard();
   modal.close();
+  arrive($('#game'));
   page = parentPage = '';
   last = performance.now();
   motion.dirty = true;
 }
 
 function closePage() {
+  if (pendingMode) {
+    const daily = pendingMode === 'daily';
+    pendingMode = null;
+    storage.set('didPractice', 'yes');
+    hidePage();
+    reset(false, daily);
+    return;
+  }
+  if (page === 'history' && book.backToWords?.()) return;
   if (parentPage) return showPage(parentPage);
   if (page !== 'over') hidePage();
 }
@@ -651,16 +764,26 @@ function dispatch(action) {
     storage.set('noHaptics', sound.haptics ? 'no' : 'yes');
     updateSound();
     if (sound.haptics) navigator.vibrate?.(12);
-  } else if (action === 'new' || action === 'start') {
+  } else if (action === 'new' || action === 'start' || action === 'daily') {
+    if (!hasStarted && storage.get('didPractice') !== 'yes') {
+      pendingMode = action;
+      showPage('help');
+      return;
+    }
     hidePage();
-    reset();
+    reset(false, action === 'daily' || (action === 'new' && run.challenge));
   } else if (action === 'close') closePage();
   else if (action === 'resume') hidePage();
-  else if (['help', 'info', 'history', 'pause', 'restart'].includes(action)) showPage(action, page);
+  else if (['help', 'info', 'history', 'rankings', 'pause', 'restart'].includes(action)) showPage(action, page);
   else handle(action);
 }
 
 function bind() {
+  $('#daily-hint').onclick = () => {
+    if (!run.challenge || run.hit || modal.open) return;
+    hintUntil = now + 6000;
+    panel();
+  };
   // Safari requires a user gesture. Refusing the prompt leaves play unchanged.
   const api = window.DeviceMotionEvent;
   let allowed = !!api && !api.requestPermission;
@@ -675,7 +798,7 @@ function bind() {
     }
   }
   if (api?.requestPermission)
-    key('start').addEventListener(
+    for (const button of [key('start'), key('daily')]) button.addEventListener(
       'click',
       async () => {
         if (reduce.matches) return;
@@ -693,6 +816,14 @@ function bind() {
   new MutationObserver(syncMotion).observe(modal, { attributes: true, attributeFilter: ['open'] });
   syncMotion();
   document.addEventListener('click', (e) => {
+    const title = e.target.closest('.splash #well, [data-page="pause"] .specimen');
+    if (title && motion && !reduce.matches) {
+      const rect = title.getBoundingClientRect();
+      motion.tapTitle((e.clientX - rect.left) / rect.width, now);
+      sound.unlock();
+      sound.play('pop');
+      return;
+    }
     const button = e.target.closest('button[data-action]');
     if (button && !button.disabled) {
       if (e.detail) button.blur();
@@ -722,6 +853,19 @@ function bind() {
   document.addEventListener('keydown', (e) => {
     if (e.altKey || e.ctrlKey || e.metaKey) return;
     if (modal.open) {
+      if (page === 'help') {
+        const action = keys[e.key.toLowerCase()];
+        const demo = $('#content .specimen');
+        if (e.target === demo && e.key === 'Enter') {
+          if (!e.repeat) demo.click();
+          return;
+        }
+        if (['left', 'right', 'flip', 'drop'].includes(action) && !(e.key === ' ' && e.target.closest('button'))) {
+          e.preventDefault();
+          if (!e.repeat) demo.dispatchEvent(new CustomEvent('practice', { detail: action }));
+          return;
+        }
+      }
       if (e.target === $('#heading') && e.key === 'Enter' && !e.repeat) {
         e.preventDefault();
         $('#actions .key')?.click();
@@ -796,15 +940,17 @@ function bind() {
 }
 
 async function boot() {
-  const [words, renderer, instructions] = await Promise.all([
+  const [words, renderer, instructions, ranking] = await Promise.all([
     fetch('./assets/words.txt?v=11').then((r) => {
       if (!r.ok) throw Error('Missing word list');
       return r.text();
     }),
     createRenderer($('#board')),
     fetch('./assets/guide.json').then((r) => r.json()),
+    fetch('./assets/ranking.json').then((r) => r.json()),
   ]);
   guide = instructions;
+  rankingConfig = ranking;
   // Warm up after splash loads, before the first score animation.
   definitions().then((data) => {
     entries = data;
@@ -814,6 +960,7 @@ async function boot() {
   selectPoster(currentStyle, true);
   updateSound();
   reset(true);
+  setInterval(() => { if (mode === 'splash') dailyLabel(); }, 1000);
   bind();
   motion.draw(run, mode, now);
   $('#game').classList.remove('loading');

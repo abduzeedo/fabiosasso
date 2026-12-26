@@ -1,4 +1,4 @@
-# Lettrix for Android
+# Dropcase for Android
 
 Open this folder in Android Studio. Install Android SDK 36 and NDK
 27.2.12479018 in SDK Manager. The minimum supported device is Android 11

@@ -16,19 +16,19 @@ struct Guide: Decodable {
 
     // A local three-glyph stage. The tutorial never sends input to the round.
     static func example(_ lesson: Int, _ age: Float, _ stage: Stage) -> [PointLetter] {
-        let t = age.truncatingRemainder(dividingBy: 3)
+        let t = age
         let unit = min(stage.width / 4.6, stage.height / 3.5)
-        let p = clamp((t - 0.53) / 0.46)
+        let p = lesson == 0 ? 0 : clamp(t / 0.24)
         let ease = p * p * (3 - 2 * p)
-        let bounce = clamp((t - 0.99) / 0.42)
+        let bounce = clamp((t - 0.24) / 0.36)
         let hop = sin(bounce * .pi) * (1 - bounce)
         return Array("CAT").enumerated().compactMap { i, ch in
             let active = i == 2
-            let pop = lesson == 3 ? clamp((t - 1.84 - Float(i) * 0.075) / 0.36) : 0
-            if pop >= 1 { return nil }
-            let slide = active && lesson == 0
-            let flip = active && lesson == 1
-            let drop = active && lesson >= 2
+            let pop = lesson == 3 ? clamp((t - 0.62 - Float(i) * 0.06) / 0.36) : 0
+
+            let slide = active && lesson <= 1
+            let flip = active && lesson == 2
+            let drop = active && lesson == 3
             let x = slide ? ease : Float(i - 1)
             var y: Float = active ? -0.72 : 0.72
             if drop { y += 1.44 * p * p - 0.34 * hop }
@@ -37,13 +37,13 @@ struct Guide: Decodable {
             var pose = LetterPose(letter: slide || (flip && p < 0.5) ? "X" : ch,
                                   x: stage.width / 2 + x * unit,
                                   y: stage.height / 2 + (y - 0.32 * pulse) * unit)
-            pose.scale = min(1, t * 4, (3 - t) * 4) * (1 + 0.21 * pulse - pop * pop)
+            pose.scale = 1 + 0.24 * pulse - 0.46 * pulse * pulse * pulse * pulse
             pose.sx = 1 + squash
             pose.sy = 1 - squash
-            pose.rx = -pop * 1.6
+            pose.rx = -pulse * 0.4
             pose.ry = flip ? (ease - (p < 0.5 ? 0 : 1)) * .pi : 0
             pose.roll = active ? -0.16 * sin(.pi * p) : 0
-            pose.orange = active || (lesson == 3 && t >= 1)
+            pose.orange = active || (lesson == 3 && t >= 0.24)
             return PointLetter(pose: pose, unit: unit)
         }
     }
@@ -97,24 +97,37 @@ struct GuidePage<Example: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Button(action: studio.closeHelp) { Label("Back", systemImage: "chevron.left").frame(minHeight: 44) }
+                Button(action: studio.closeHelp) { Label(studio.pendingChallenge != nil ? "Skip" : "Back", systemImage: studio.pendingChallenge != nil ? "forward.end.fill" : "chevron.left").frame(minHeight: 44) }
                 Spacer()
-                if help { Button("Replay") { studio.selectLesson(studio.lesson) }.frame(minHeight: 44) }
+                if help { Button("Replay") { studio.selectLesson(0) }.frame(minHeight: 44) }
             }.font(poster.display(17)).buttonStyle(.plain)
             PageTitle(poster: poster, title: help ? "How to play" : "Info")
             PageTabs(poster: poster, labels: labels, selected: studio.lesson, select: studio.selectLesson)
+                .disabled(help)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     if help {
-                        example().frame(maxWidth: .infinity).aspectRatio(4.6 / 3.5, contentMode: .fit)
-                            .frame(maxHeight: 294).allowsHitTesting(false).accessibilityHidden(true)
+                        ZStack {
+                            example().allowsHitTesting(false).accessibilityHidden(true)
+                            if studio.lesson < 3 {
+                                PracticeHand(step: studio.lesson).id(studio.lesson)
+                                    .allowsHitTesting(false).accessibilityHidden(true)
+                                PlayfieldGestures(piece: { studio.lesson }, input: studio.practice)
+                                    .accessibilityElement(children: .ignore)
+                                    .accessibilityIdentifier("practice-board")
+                                    .accessibilityLabel(guide.lessons[studio.lesson].title)
+                                    .accessibilityAction {
+                                        studio.practice([.right, .flip, .drop][studio.lesson])
+                                    }
+                            }
+                        }.frame(height: 248)
                         entry(guide.lessons[studio.lesson])
-                        let last = studio.lesson == labels.count - 1
-                        Button(last ? "Got it" : "Next   →") {
-                            if last { studio.closeHelp() } else { studio.selectLesson(studio.lesson + 1) }
-                        }.font(poster.display(21)).buttonStyle(.plain).frame(minHeight: 54)
+                        if studio.lesson == 3 {
+                            Button(studio.pendingChallenge == nil ? "Got it" : "Play", action: studio.closeHelp)
+                                .font(poster.display(21)).buttonStyle(.plain).frame(minHeight: 54)
+                        }
                     } else if studio.lesson == 0 {
-                        row("Score  \(studio.status.score.formatted())", "Level  \(studio.status.level)")
+                        if studio.play != nil { row("Score  \(studio.status.score.formatted())", "Level  \(studio.status.level)") }
                         ForEach(3...10, id: \.self) { n in
                             row("\(n) letters", "\(Round.points[n].formatted()) pts")
                         }
@@ -122,7 +135,7 @@ struct GuidePage<Example: View>: View {
                         ForEach(studio.lesson == 1 ? guide.bonuses : guide.levels, id: \.title) { entry($0) }
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
-            }.id(studio.lesson)
+            }.id(help ? 0 : studio.lesson)
         }.padding(.horizontal, 24).frame(maxWidth: 540, maxHeight: .infinity, alignment: .topLeading)
             .frame(maxWidth: .infinity).background(poster.paper.ignoresSafeArea())
     }
@@ -142,5 +155,29 @@ struct GuidePage<Example: View>: View {
             Text(item.body).lineSpacing(4).fixedSize(horizontal: false, vertical: true)
         }.padding(.vertical, 18).frame(maxWidth: .infinity, alignment: .leading)
             .overlay(alignment: .bottom) { Divider() }
+    }
+}
+
+private struct PracticeHand: View {
+    let step: Int
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var start = Date()
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 60, paused: reduced)) { tick in
+            let age = tick.date.timeIntervalSince(start).truncatingRemainder(dividingBy: 1.8)
+            let t = min(1, max(0, (age - 0.38) / 0.64))
+            let p = t * t * (3 - 2 * t)
+            let press = step == 1 ? sin(.pi * p) : 0
+            let offset = reduced ? 0.5 : p
+            Image(systemName: "hand.point.up.left.fill")
+                .font(.system(size: 41)).foregroundStyle(.white)
+                .background(Image(systemName: "hand.point.up.left").font(.system(size: 44)).foregroundStyle(.black))
+                .shadow(color: .black.opacity(0.45), radius: 2, y: 2)
+                .scaleEffect(1 - 0.22 * press)
+                .opacity(reduced ? 1 : min(1, max(0, min(age - 0.16, 1.55 - age) * 6)))
+                .offset(x: 18 + 71 * (step == 0 ? offset : 1), y: -4 + (step == 2 ? 96 * offset : 0))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
     }
 }

@@ -39,6 +39,7 @@ class Scene(assets: AssetManager, val style: Poster, private val wobble: DeviceW
     private val glyphs = data.getJSONObject("glyphs").let { obj ->
         obj.keys().asSequence().associate { it.first() to Glyph(obj.getJSONObject(it)) }
     }
+    private val hopSeed = kotlin.random.Random.nextFloat()*100f
     private val title = data.getJSONArray("title").let { array ->
         List(array.length()) { i ->
             val item = array.getJSONObject(i)
@@ -109,20 +110,62 @@ class Scene(assets: AssetManager, val style: Poster, private val wobble: DeviceW
         return out
     }
 
+    var tapTime = -10f
+    var tapPosition = 0f
+    private fun animateTitle(p: Pose,i: Int,count: Int,u: Float,time: Float) {
+        val beat = max(0f,time-.38f)/.70f
+        val cycle = floor(beat)
+        val lead = (abs(sin(cycle*17.13f+hopSeed))*997).toInt()%count
+        val distance = (i-lead+count)%count
+        val fraction = clamp((beat-cycle-distance*.12f)/.56f)
+        val jump = sin(PI_F*fraction)*when(distance) { 0 -> 1f; 1 -> .55f; else -> 0f }
+        val tilt = if (lead%2 == 0) 1f else -1f
+        val phase = time*4.1f-i*.9f
+        p.y += u*(.041f*sin(phase)-.205f*jump)
+        p.roll += .02f*cos(phase)+tilt*.13f*jump
+        p.ry += .14f*jump*tilt
+        val stretch = .12f*jump*cos(4*PI_F*(fraction-.5f))
+        p.sx *= 1-stretch
+        p.sy *= 1+stretch
+        val f = clamp((time-tapTime-abs(i-(tapPosition*count).toInt())*.038f)/.59f)
+        val ring = sin(f*PI_F*6)*(1-f)*(1-f)
+        when(style) {
+            Poster.GLOSS -> {
+                p.sx *= 1+ring*.32f
+                p.sy *= 1-ring*.29f
+                p.roll += ring*.32f
+            }
+            Poster.RELIEF -> {
+                val lift = sin(f*PI_F)
+                p.y -= lift*u*.28f
+                p.ry += lift*.65f
+                p.lift += lift*.32f
+            }
+            Poster.PUNCH -> {
+                p.x += u*ring*.17f
+                p.roll += ring*.23f
+                p.sy *= 1+abs(ring)*.26f
+            }
+        }
+    }
+
     fun write(buffer: ByteBuffer, s: Stage, screen: Screen, play: Play?, time: Float, reduced: Boolean): Int {
         val poses = when (screen) {
             Screen.GAME -> game(s,requireNotNull(play))
             Screen.SPLASH -> title.mapIndexed { i, p ->
-                val u = min(s.w / 6.85f,97f)
+                val u = minOf(s.w / 6.85f,s.h*.12f,97f)
                 val t = if (reduced) 1f else clamp((time - i*.028f)/.42f)
                 val lift = sin(t*PI_F)*(1-t)
-                p.copy(x=s.w/2+(p.x-2.5f)*u,y=s.h*.41f+(p.y-.45f-.34f*(1-ease(t)))*u,
-                    scale=u*(.78f+.22f*ease(t)),rx=lift*.55f,ry=-lift*.28f,lift=lift*.23f).also { wobble.apply(it,i,u) }
+                p.copy(x=s.w/2+(p.x-2.5f)*u,y=min(s.h*.32f,max(s.h*.16f,s.h-390))+(p.y-.45f-.34f*(1-ease(t)))*u,
+                    scale=u*(.78f+.22f*ease(t)),rx=lift*.55f,ry=-lift*.28f,lift=lift*.23f).also {
+                    if (!reduced) animateTitle(it,i,title.size,u,time)
+                    wobble.apply(it,i,u)
+                }
             }
             Screen.PAUSE -> {
-                typeset("PAUSED",minOf(s.w*.83f,s.h*.52f,500f),128f,s.w/2,s.h*.21f,true).also { word ->
+                typeset(if (play == null) "SETTINGS" else "PAUSED",minOf(s.w*.83f,s.h*.52f,500f),128f,s.w/2,s.h*.21f,true).also { word ->
                     word.forEachIndexed { i,p ->
-                        val offset = i-2.5f
+                        val offset = i-(word.size-1)/2f
                         val age = time-i*.045f
                         val drop = if (reduced) 1f else clamp(age/.22f)
                         val t = if (reduced) 1f else clamp((age-.22f)/.32f)
@@ -134,6 +177,7 @@ class Scene(assets: AssetManager, val style: Poster, private val wobble: DeviceW
                         p.rx -= (1-drop)*.7f
                         p.sx *= 1+squeeze
                         p.sy *= 1-squeeze
+                        if (!reduced) animateTitle(p,i,word.size,p.scale,time)
                     }
                 }
             }

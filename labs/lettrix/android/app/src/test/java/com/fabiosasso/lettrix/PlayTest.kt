@@ -44,6 +44,40 @@ class PlayTest {
         assertTrue(starts.size > 10)
     }
 
+    @Test fun dailyChallengeStartsWithTheSameFacesAndSolves() {
+        val start = listOf("ODTA","AMRN","REPM","USNT")
+        val deck = DailyDeck(start,listOf("AEBC","EAHD","NQIE","TRGE","ILKB"),20813L)
+        val run = Round(Lexicon(setOf("DRUM"),emptyList()),dailyDeck=deck)
+        run.target = "DRUM"
+        val answer = "DMRU"
+        listOf(0,3,1,2).forEachIndexed { turn, col ->
+            val piece = requireNotNull(run.active)
+            assertEquals(start[turn],piece.faces.joinToString(""))
+            piece.column = col
+            while (piece.letter != answer[turn]) piece.faces.add(piece.faces.removeAt(0))
+            run.lock()
+            run.spawn()
+        }
+        assertEquals(5500,run.clear(1))
+        assertEquals("0D3M1R2U!",run.moves.toString())
+        assertEquals("EAHD",run.active!!.faces.joinToString(""))
+        assertEquals("ODTA",deck.hand(0).joinToString(""))
+    }
+
+    @Test fun dailyWordAndReplay() {
+        val run = game("CAT")
+        run.target = "CAT"
+        for (expected in listOf(5200,5100)) {
+            "CAT".forEachIndexed { column, ch ->
+                run.active = Piece(mutableListOf(ch),column).apply { this.column = column }
+                run.lock()
+            }
+            assertEquals(expected,run.clear(1))
+        }
+        assertTrue(run.hit)
+        assertEquals("0C1A2T!0C1A2T!",run.moves.toString())
+    }
+
     @Test fun crossingAndLongestMatch() {
         val run = game("LUST","LUS","SUN")
         run.place("LUST",48)

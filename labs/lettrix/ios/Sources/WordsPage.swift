@@ -38,6 +38,22 @@ struct WordsPage: View {
         }
     }
 
+    @ViewBuilder private func source(_ name: String, _ subtitle: String, _ file: String) -> some View {
+        Divider()
+        DisclosureGroup {
+            if let url = Bundle.main.url(forResource: file, withExtension: "txt"),
+               let text = try? String(contentsOf: url, encoding: .utf8) {
+                Text(verbatim: text).font(.subheadline).lineSpacing(4).textSelection(.enabled)
+                    .padding(.top, 12).frame(maxWidth: .infinity, alignment: .leading)
+            }
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(name).font(poster.display(24)).foregroundStyle(poster.pageAccent)
+                Text(subtitle).font(.subheadline)
+            }
+        }.padding(.vertical, 16)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
@@ -52,9 +68,13 @@ struct WordsPage: View {
             PageTitle(poster: poster, title: sources ? "Sources" : "Words")
             if sources {
                 ScrollView {
-                    Text(["dictionary-credits", "words-LICENSE", "wordnet-LICENSE"].compactMap { name in
-                        Bundle.main.url(forResource: name, withExtension: "txt").flatMap { try? String(contentsOf: $0, encoding: .utf8) }
-                    }.joined(separator: "\n\n")).font(.subheadline).textSelection(.enabled)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Dropcase shows one meaning per spelling. Explore the dictionaries and licenses behind the game.")
+                            .lineSpacing(4).padding(.bottom, 24)
+                        source("Definitions", "English Wiktionary · Kaikki.org", "dictionary-credits")
+                        source("WordNet 3.1", "Princeton University", "wordnet-LICENSE")
+                        source("Word list", "Sindre Sorhus · MIT license", "words-LICENSE")
+                    }.tint(poster.pageAccent)
                 }
             } else {
                 PageTabs(poster: poster, labels: Section.allCases.map(\.rawValue),

@@ -57,7 +57,7 @@ abstract class ReadingPage(host: Activity, protected val poster: Poster) : Frame
     protected lateinit var tabs: LinearLayout
     protected lateinit var page: LinearLayout
     protected fun header(name: String, labels: List<String>, back: () -> Unit,
-                         extra: TextView?, select: (Int) -> Unit) {
+                         extra: TextView?, backText: String = "‹  Back", select: (Int) -> Unit) {
         setBackgroundColor(opaque(poster.paper))
         isClickable = true
         page = LinearLayout(context).apply {
@@ -67,7 +67,7 @@ abstract class ReadingPage(host: Activity, protected val poster: Poster) : Frame
         }
         addView(page,FrameLayout.LayoutParams(minOf(dp(540),resources.displayMetrics.widthPixels),-1,Gravity.CENTER_HORIZONTAL))
         val bar = LinearLayout(context)
-        bar.addView(action("‹  Back",back),LinearLayout.LayoutParams(0,-2,1f))
+        bar.addView(action(backText,back),LinearLayout.LayoutParams(0,-2,1f))
         if (extra != null) bar.addView(extra)
         page.addView(bar)
         page.addView(title(name))
@@ -109,7 +109,7 @@ class WordsPage(private val host: Activity, poster: Poster,
     private var credits: View? = null
     private val cache = android.util.LruCache<String,Pair<String,String>>(192)
     init {
-        header("Words",listOf("This round","Collection","Dictionary"),::back,action("Sources",::sources),::select)
+        header("Words",listOf("This round","Collection","Dictionary"),::back,action("Sources",::sources),select = ::select)
         search = EditText(context).apply {
             setSingleLine()
             imeOptions = EditorInfo.IME_ACTION_SEARCH
@@ -241,9 +241,45 @@ class WordsPage(private val host: Activity, poster: Poster,
             orientation = LinearLayout.VERTICAL
             addView(action("‹  Back",::back))
             addView(title("Sources"))
-            val licenses = listOf("dictionary-credits.txt","words-LICENSE.txt","wordnet-LICENSE.txt")
-                .joinToString("\n\n") { context.assets.open(it).bufferedReader().use { reader -> reader.readText() } }
-            addView(ScrollView(context).apply { addView(text(licenses,14,Typeface.DEFAULT)) })
+            val rows = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+            rows.addView(text("Lettrix shows one meaning per spelling. Explore the dictionaries and licenses behind the game.",17,Typeface.DEFAULT).apply {
+                setPadding(0,0,0,dp(24))
+            })
+            fun source(label: String,subtitle: String,file: String) {
+                rows.addView(View(context).apply { setBackgroundColor(hairline) },-1,dp(1))
+                val body = text("",14,Typeface.DEFAULT).apply {
+                    setLineSpacing(dp(4).toFloat(),1f)
+                    setTextIsSelectable(true)
+                    setPadding(0,0,0,dp(16))
+                    visibility = View.GONE
+                }
+                val heading = text(label,24).apply { setTextColor(accent) }
+                val button = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(0,dp(16),0,dp(16))
+                    addView(heading)
+                    addView(text(subtitle,15,Typeface.DEFAULT))
+                    isFocusable = true
+                }
+                fun update() {
+                    val open = body.visibility == View.VISIBLE
+                    heading.text = label + if (open) "   −" else "   +"
+                    button.contentDescription = label + if (open) ", expanded" else ", collapsed"
+                }
+                button.setOnClickListener {
+                    if (body.text.isEmpty()) body.text = context.assets.open(file).bufferedReader().use { it.readText() }
+                    android.transition.TransitionManager.beginDelayedTransition(rows)
+                    body.visibility = if (body.visibility == View.GONE) View.VISIBLE else View.GONE
+                    update()
+                }
+                update()
+                rows.addView(button)
+                rows.addView(body)
+            }
+            source("Definitions","English Wiktionary · Kaikki.org","dictionary-credits.txt")
+            source("WordNet 3.1","Princeton University","wordnet-LICENSE.txt")
+            source("Word list","Sindre Sorhus · MIT license","words-LICENSE.txt")
+            addView(ScrollView(context).apply { addView(rows) })
         }
         page.visibility = View.GONE
         credits = content

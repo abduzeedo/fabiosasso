@@ -49,7 +49,7 @@ struct Stage {
 
 @MainActor
 final class Studio: ObservableObject {
-    enum Screen { case loading, splash, game, pause, over, help, info, words, error }
+    enum Screen { case loading, splash, game, pause, over, help, info, words, rankings, error }
 
     struct Status: Equatable {
         var score = 0
@@ -68,12 +68,23 @@ final class Studio: ObservableObject {
 
     @Published var poster = Poster(rawValue: UserDefaults.standard.string(forKey: "poster") ?? "") ?? .gloss {
         didSet {
+            titleTap = nil
             renderer?.poster = poster
             UserDefaults.standard.set(poster.rawValue, forKey: "poster")
             if screen == .splash || screen == .pause { sceneTime = 0 }
         }
     }
-    @Published private(set) var screen = Screen.loading
+    @Published private(set) var screen = Screen.loading {
+        didSet { titleTap = nil }
+    }
+    private var titleTap: (time: Float, position: Float)?
+    private(set) var pendingChallenge: Bool?
+
+    func shakeTitle(_ position: CGFloat) {
+        guard !reduced else { return }
+        titleTap = (sceneTime, Float(position))
+        audio.play(.pop)
+    }
     @Published private(set) var status = Status()
     @Published private(set) var renderer: GlossRenderer?
     @Published private(set) var best = UserDefaults.standard.integer(forKey: "best")
@@ -95,10 +106,19 @@ final class Studio: ObservableObject {
     private(set) var collected = Set(UserDefaults.standard.stringArray(forKey: "collection") ?? [])
     @Published private(set) var meaning = ""
     private var noteStart: Float = 0
+    private var hintUntil: Float = 0
+    @Published private(set) var showingHint = false
+
+    func revealHint() {
+        guard let play, play.run.challenge, !play.run.hit else { return }
+        hintUntil = play.time + 6
+        showingHint = true
+    }
     private var returnTo = Screen.splash
-    private var lexicon: Lexicon?
+    private(set) var lexicon: Lexicon?
     private(set) var play: Play?
     private var sceneTime: Float = 0
+    private let hopSeed = Float.random(in: 0...100)
     let wobble = DeviceWobble()
     var reduced = false
     private let tap = UIImpactFeedbackGenerator(style: .light)
@@ -145,9 +165,16 @@ final class Studio: ObservableObject {
         }
     }
 
-    func start() {
+    var challenge: Bool { play?.run.challenge == true }
+    func start() { begin(challenge: screen != .splash && challenge) }
+    func begin(challenge: Bool) {
         guard let lexicon else { return }
-        let round = Play(lexicon: lexicon)
+        if screen == .splash && !UserDefaults.standard.bool(forKey: "didPractice") {
+            pendingChallenge = challenge
+            help()
+            return
+        }
+        let round = Play(lexicon: lexicon, challenge: challenge)
         round.onImpact = { [weak self] in
             guard let self, self.haptics else { return }
             self.tap.impactOccurred(intensity: 0.65)
@@ -169,10 +196,17 @@ final class Studio: ObservableObject {
         }
         meaning = ""
         play = round
+        showingHint = challenge
+        hintUntil = 6
         status = Status()
         sceneTime = 0
         renderer?.resetClock()
         screen = .game
+    }
+
+    func settings() {
+        sceneTime = 0
+        screen = .pause
     }
 
     func pause() {
@@ -183,7 +217,7 @@ final class Studio: ObservableObject {
     }
 
     func resume() {
-        guard play != nil else { return }
+        guard play != nil else { sceneTime = 0; screen = .splash; return }
         play?.paused = false
         renderer?.resetClock()
         screen = .game
@@ -197,11 +231,28 @@ final class Studio: ObservableObject {
         sceneTime = 0
     }
 
+    func practice(_ input: Play.Input) {
+        guard screen == .help else { return }
+        switch (lesson, input) {
+        case (0, .right): audio.play(.move)
+        case (1, .flip): audio.play(.flip)
+        case (2, .drop): audio.play(.land)
+        default: return
+        }
+        selectLesson(lesson + 1)
+    }
+
     func help(info: Bool = false) {
         selectLesson(0)
         returnTo = screen
         play?.paused = true
         screen = info ? .info : .help
+    }
+
+    var scoreToPost: Round? { returnTo == .over ? play?.run : nil }
+    func rankings() {
+        returnTo = screen
+        screen = .rankings
     }
 
     func words() {
@@ -210,6 +261,14 @@ final class Studio: ObservableObject {
     }
 
     func closeHelp() {
+        if screen == .help {
+            if lesson == 3 || pendingChallenge != nil { UserDefaults.standard.set(true, forKey: "didPractice") }
+            if let mode = pendingChallenge {
+                pendingChallenge = nil
+                begin(challenge: mode)
+                return
+            }
+        }
         if returnTo == .game { resume() }
         else { screen = returnTo }
     }
@@ -233,6 +292,9 @@ final class Studio: ObservableObject {
                               markers: play.markers)
         if play.canPlay, let active, Float(round.floor(active.column)) - active.y >= 0.68 {
             incoming.floor = round.floor(active.column)
+        }
+        if showingHint && (play.time >= hintUntil || incoming.count != status.count || round.hit) {
+            showingHint = false
         }
         if incoming.count != status.count {
             noteStart = play.time
@@ -272,16 +334,17 @@ final class Studio: ObservableObject {
         switch screen {
         case .help: return Guide.example(lesson, reduced ? 1.5 : sceneTime, stage)
         case .splash:
-            let unit = min(stage.width / 6.85, 97)
+            let unit = min(stage.width / 6.85, stage.height * 0.12, 97)
             return catalog.title.enumerated().compactMap { index, item in
                 guard let letter = item.letter.first else { return nil }
                 let progress = reduced ? 1 : clamp((sceneTime - Float(index) * 0.028) / 0.42)
                 let lift = sin(progress * .pi) * (1 - progress)
                 let x = stage.width / 2 + (item.x - 2.5) * unit
-                let y = stage.height * 0.41 + (item.y - 0.45 - 0.34 * (1 - ease(progress))) * unit
+                let y = min(stage.height * 0.32, max(stage.height * 0.16, stage.height - 390)) + (item.y - 0.45 - 0.34 * (1 - ease(progress))) * unit
                 var pose = LetterPose(letter: letter, x: x, y: y, scale: 0.78 + 0.22 * ease(progress),
                                       sx: item.sx, sy: item.sy, rx: lift * 0.55, ry: -lift * 0.28,
                                       roll: item.rz, lift: lift * 0.23)
+                animateTitle(&pose, index, catalog.title.count, unit)
                 wobble.apply(&pose, index: index, unit: unit)
                 return PointLetter(pose: pose, unit: unit)
             }
@@ -337,7 +400,7 @@ final class Studio: ObservableObject {
             }
             return letters
         case .over: return interlude(status.score.formatted(number), stage: stage, catalog: catalog)
-        case .pause: return interlude("PAUSED", stage: stage, catalog: catalog)
+        case .pause: return interlude(play == nil ? "SETTINGS" : "PAUSED", stage: stage, catalog: catalog)
         default: return []
         }
     }
@@ -396,14 +459,51 @@ final class Studio: ObservableObject {
         }
     }
 
+    private func animateTitle(_ pose: inout LetterPose, _ index: Int, _ count: Int, _ unit: Float) {
+        guard !reduced else { return }
+        let beat = max(0, sceneTime - 0.38) / 0.70
+        let cycle = floor(beat)
+        let lead = Int(abs(sin(cycle * 17.13 + hopSeed)) * 997) % count
+        let distance = (index - lead + count) % count
+        let t = clamp((beat - cycle - Float(distance) * 0.12) / 0.56)
+        let jump = sin(.pi * t) * (distance == 0 ? 1 : distance == 1 ? 0.55 : 0)
+        let tilt: Float = lead.isMultiple(of: 2) ? 1 : -1
+        let phase = sceneTime * 4.1 - Float(index) * 0.9
+        pose.y += unit * (0.041 * sin(phase) - 0.205 * jump)
+        pose.roll += 0.02 * cos(phase) + tilt * 0.13 * jump
+        pose.ry += 0.14 * jump * tilt
+        let stretch = 0.12 * jump * cos(4 * .pi * (t - 0.5))
+        pose.sx *= 1 - stretch
+        pose.sy *= 1 + stretch
+        guard let tap = titleTap else { return }
+        let distanceFromTap = abs(Float(index) - floor(tap.position * Float(count)))
+        let f = clamp((sceneTime - tap.time - distanceFromTap * 0.038) / 0.59)
+        let ring = sin(f * .pi * 6) * (1 - f) * (1 - f)
+        switch poster {
+        case .gloss:
+            pose.sx *= 1 + ring * 0.32
+            pose.sy *= 1 - ring * 0.29
+            pose.roll += ring * 0.32
+        case .relief:
+            let lift = sin(f * .pi)
+            pose.y -= lift * unit * 0.28
+            pose.ry += lift * 0.65
+            pose.lift += lift * 0.32
+        case .punch:
+            pose.x += unit * ring * 0.17
+            pose.roll += ring * 0.23
+            pose.sy *= 1 + abs(ring) * 0.26
+        }
+    }
+
     private func interlude(_ text: String, stage: Stage, catalog: GlyphCatalog) -> [PointLetter] {
-        let paused = text == "PAUSED"
+        let paused = text == "PAUSED" || text == "SETTINGS"
         let width = paused ? min(stage.width * 0.83, stage.height * 0.52, 500) : min(stage.width - 52, 510)
         return typeset(text, width: width, unit: 128, x: stage.width / 2,
                 y: stage.height * (paused ? 0.21 : 0.34), centered: true, catalog: catalog).enumerated().map { index, item in
             var sprite = item
             if paused {
-                let offset = Float(index) - 2.5
+                let offset = Float(index) - Float(text.count - 1)/2
                 let age = sceneTime - Float(index) * 0.045
                 let drop = reduced ? 1 : clamp(age / 0.22)
                 let t = reduced ? 1 : clamp((age - 0.22) / 0.32)
@@ -415,6 +515,7 @@ final class Studio: ObservableObject {
                 sprite.pose.rx -= (1 - drop) * 0.7
                 sprite.pose.sx *= 1 + squeeze
                 sprite.pose.sy *= 1 - squeeze
+                animateTitle(&sprite.pose, index, text.count, sprite.unit)
                 return sprite
             }
             guard !reduced else { return sprite }
@@ -501,15 +602,29 @@ struct LettrixView: View {
                         .allowsHitTesting(false).accessibilityHidden(true)
                 }
                 if studio.screen == .game { playing(stage) }
-                if studio.screen != .help && studio.screen != .info, let renderer = studio.renderer {
+                if studio.screen != .help && studio.screen != .info && studio.screen != .rankings, let renderer = studio.renderer {
                     MetalStage(renderer: renderer, suspended: scenePhase != .active || studio.screen == .words)
                         .allowsHitTesting(false).accessibilityHidden(true)
                 }
                 if studio.screen != .game {
                     overlay(stage)
+                        .id(studio.screen)
+                        .transition(.opacity.combined(with: .offset(y: reduced ? 0 : 14)))
+                    if studio.screen == .splash || studio.screen == .pause {
+                        let home = studio.screen == .splash
+                        let y = home ? min(stage.height * 0.32, max(stage.height * 0.16, stage.height - 390)) : stage.height * 0.21
+                        let width = home ? min(stage.width, 660) : min(stage.width * 0.85, stage.height * 0.54, 510)
+                        Color.clear.frame(width: CGFloat(width), height: CGFloat(width * 0.28))
+                            .contentShape(Rectangle())
+                            .onTapGesture { point in studio.shakeTitle(point.x / CGFloat(width)) }
+                            .position(x: CGFloat(stage.width / 2), y: CGFloat(y))
+                            .accessibilityHidden(true)
+                    }
                 }
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
+            .animation(reduced ? nil : .easeOut(duration: 0.23), value: studio.screen)
+            .animation(reduced ? nil : .easeInOut(duration: 0.32), value: style)
             .foregroundStyle(ink)
             .focusable()
             .focusEffectDisabled()
@@ -610,18 +725,48 @@ struct LettrixView: View {
         Text("NEXT").modifier(Ledger()).frame(width: 68, alignment: .trailing)
             .position(x: CGFloat(stage.width - stage.stripLeft - 34), y: CGFloat(stage.keys - 29))
             .accessibilityLabel("Next \(status.next.map(String.init).joined(separator: ", "))")
+        let hintAvailable = studio.challenge && studio.play?.run.hit == false
+        HStack(spacing: 4) {
+            if studio.showingHint, let run = studio.play?.run {
+                Text(run.clue)
+                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .multilineTextAlignment(.center).lineLimit(3).minimumScaleFactor(0.82)
+                    .accessibilityIdentifier("daily-clue")
+                    .transition(.opacity)
+            } else {
+                if hintAvailable {
+                    Button(action: studio.revealHint) {
+                        Image(systemName: "lightbulb.fill")
+                            .font(.system(size: 19, weight: .semibold))
+                            .foregroundStyle(style.pageAccent)
+                            .frame(width: 34, height: 34)
+                            .background(style.pageAccent.opacity(0.10), in: Circle())
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                        .accessibilityLabel("Show daily hint").accessibilityIdentifier("daily-hint")
+                        .transition(.opacity.combined(with: .scale(scale: 0.8)))
+                }
+                if !status.last.isEmpty {
+                    receipt(status).frame(maxWidth: .infinity)
+                }
+            }
+        }
+        .frame(width: CGFloat(stage.stripWidth), height: 48)
+        .position(x: CGFloat(stage.width / 2), y: CGFloat(stage.readout))
+        .animation(reduced ? nil : .easeInOut(duration: 0.2), value: studio.showingHint)
+    }
+
+    @ViewBuilder private func receipt(_ status: Studio.Status) -> some View {
         if !studio.meaning.isEmpty {
             (Text(status.highlighted + "  ").font(style.display(14))
                 .foregroundColor(style == .gloss ? Color(rgb: 0xb33215) : ink)
                 + Text(studio.meaning).font(.system(size: 13, weight: .medium, design: .rounded)))
                 .multilineTextAlignment(.center).lineLimit(3).minimumScaleFactor(0.88)
-                .frame(width: CGFloat(stage.stripWidth), height: 48)
-                .position(x: CGFloat(stage.width / 2), y: CGFloat(stage.readout))
                 .accessibilityIdentifier("word-meaning")
                 .transition(.opacity)
         } else if !status.last.isEmpty {
             HStack(spacing: 6) {
-                Text("CLEARED").modifier(Ledger())
+                Text(studio.play?.receipt?.daily == true ? "DAILY ×2" : "CLEARED").modifier(Ledger())
                 HStack(spacing: 5) {
                     Text(status.last).font(style.display(17))
                     if status.earned > 0 {
@@ -632,8 +777,6 @@ struct LettrixView: View {
                 .lineLimit(1).minimumScaleFactor(0.66)
                 .foregroundStyle(style == .gloss ? Color(rgb: 0xc73317) : ink)
             }
-            .frame(width: CGFloat(stage.stripWidth))
-            .position(x: CGFloat(stage.width / 2), y: CGFloat(stage.readout - 5))
         }
     }
 
@@ -664,7 +807,7 @@ struct LettrixView: View {
 
     private func header(_ stage: Stage) -> some View {
         HStack {
-            Color.clear.frame(width: 90, height: 24).accessibilityElement().accessibilityLabel("Lettrix")
+            Color.clear.frame(width: 90, height: 24).accessibilityElement().accessibilityLabel("Dropcase")
             Spacer()
             Button { studio.pause() } label: {
                 Image(systemName: "pause.fill").frame(width: 44, height: 44)
@@ -682,34 +825,18 @@ struct LettrixView: View {
         case .loading:
             ProgressView().tint(ink).position(x: CGFloat(stage.width / 2), y: CGFloat(stage.height / 2))
         case .splash:
-            VStack(spacing: 20) {
-                Text("Make words from falling letters").modifier(Ledger())
-                primary("Play", icon: "arrow.right", action: studio.start)
-            }.position(x: CGFloat(stage.width / 2), y: CGFloat(stage.height * 0.58))
+            home(stage)
+        case .rankings:
+            RankingsPage(poster: style, round: studio.scoreToPost, back: studio.closeHelp)
         case .words:
-            if let run = studio.play?.run {
-                WordsPage(poster: style, found: run.found, collected: studio.collected, dictionary: run.lexicon.words,
+            if let lexicon = studio.lexicon {
+                WordsPage(poster: style, found: studio.play?.run.found ?? [], collected: studio.collected, dictionary: lexicon.words,
                           glossary: studio.glossary, back: studio.closeHelp)
             }
         case .pause:
             pauseMenu(stage)
         case .over:
-            Text("Game over").font(style.display(26))
-                .accessibilityAddTraits(.isHeader)
-                .position(x: CGFloat(stage.width / 2), y: CGFloat(stage.height * 0.19))
-            Color.clear.frame(width: 140, height: 45)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Final score \(studio.status.score.formatted(number))")
-                .position(x: CGFloat(stage.width / 2), y: CGFloat(stage.height * 0.34))
-            VStack(spacing: stage.height < 670 ? 9 : 17) {
-                HStack(spacing: 23) {
-                    stat("Words", studio.status.count.formatted(number))
-                    stat("Level", studio.status.level.formatted(number))
-                    stat("Best", studio.best.formatted(number))
-                }
-                primary("Play again", icon: "arrow.counterclockwise", action: studio.start)
-                Button("Words", action: studio.words).buttonStyle(SecondaryKey(poster: style)).frame(width: 175)
-            }.position(x: CGFloat(stage.width / 2), y: CGFloat(stage.height * 0.61))
+            results(stage)
         case .info, .help:
             if let guide = studio.guide, let renderer = studio.renderer {
                 GuidePage(studio: studio, guide: guide) {
@@ -718,11 +845,117 @@ struct LettrixView: View {
             }
         case .error:
             VStack(spacing: 10) {
-                Text("Lettrix couldn’t load").font(.title2.bold())
+                Text("Dropcase couldn’t load").font(.title2.bold())
                 Text(studio.error).font(.footnote)
             }.padding(22).position(x: CGFloat(stage.width / 2), y: CGFloat(stage.height / 2))
         default: EmptyView()
         }
+    }
+
+    private func results(_ stage: Stage) -> some View {
+        let run = studio.play?.run
+        let w = min(CGFloat(stage.width) - 40, 346)
+        let x = CGFloat(stage.width / 2)
+        let h = CGFloat(stage.height)
+        let retry = min(h * 0.65, h - 169)
+        let canPost = studio.status.score > 0 && UserDefaults.standard.string(forKey: "postedRound") != run?.roundID
+        return ZStack {
+            VStack(spacing: 6) {
+                if studio.challenge {
+                    HStack(spacing: 5) {
+                        MenuArt(name: "star").frame(width: 24, height: 24)
+                        Text("DAILY CHALLENGE").modifier(Ledger())
+                    }
+                }
+                Text(studio.challenge ? (run?.hit == true ? "You found " : "The word was ") + (run?.target ?? "") : "Game over")
+                    .font(style.display(30)).lineLimit(1).minimumScaleFactor(0.72)
+                    .accessibilityAddTraits(.isHeader)
+            }.frame(width: w).position(x: x, y: h * 0.14)
+            Color.clear.frame(width: 140, height: 45)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Final score \(studio.status.score.formatted(number))")
+                .position(x: x, y: h * 0.34)
+            HStack(spacing: 0) {
+                stat("Words", studio.status.count.formatted(number)).frame(maxWidth: .infinity)
+                Divider()
+                stat("Level", studio.status.level.formatted(number)).frame(maxWidth: .infinity)
+                Divider()
+                stat("Best", studio.best.formatted(number)).frame(maxWidth: .infinity)
+            }.frame(width: w, height: 40).lineLimit(1).minimumScaleFactor(0.7)
+                .position(x: x, y: h * 0.52)
+            primary(studio.challenge ? "Retry daily" : "Play again", width: w, action: studio.start)
+                .modifier(MenuArrival(delay: 0.12)).position(x: x, y: retry)
+            Button(studio.challenge ? "Play regular game" : "Daily Challenge") {
+                studio.begin(challenge: !studio.challenge)
+            }.font(style.display(17)).buttonStyle(.plain).frame(minHeight: 44)
+                .position(x: x, y: retry + 60)
+            HStack(spacing: 12) {
+                Button(action: studio.words) { menuLabel("Words", "book") }
+                Button(action: studio.rankings) { menuLabel(canPost ? "Post score" : "Rankings", "cup") }
+            }.buttonStyle(SecondaryKey(poster: style)).frame(width: w, height: 46)
+                .modifier(MenuArrival(delay: 0.2)).position(x: x, y: h - 47)
+        }
+    }
+
+    private func home(_ stage: Stage) -> some View {
+        let w = min(346, CGFloat(stage.width)-40)
+        let small = stage.height < 660
+        let gap: CGFloat = small ? 12 : 19
+        let height = CGFloat(stage.height)
+        let card: CGFloat = small ? 88 : 98
+        let footer = height - 24 - 23
+        let play = min(height * 0.55, footer - 23 - card - 27 - 32)
+        let middle = (play + 27 + footer - 23) / 2
+        return ZStack {
+            Text("Make words from falling letters").modifier(Ledger())
+                .position(x: w/2, y: play - 34 - gap)
+            primary("Play", width: w, action: studio.start)
+                .modifier(MenuArrival(delay: 0.08))
+                .position(x: w/2, y: play)
+            if let config = RankingsConfig.shared {
+                TimelineView(.periodic(from: .now, by: 1)) { _ in
+                    Button { studio.begin(challenge: true) } label: {
+                        HStack(spacing: 9) {
+                            StarIcon()
+                            VStack(alignment: .leading, spacing: 5) {
+                                HStack(spacing: 6) {
+                                    Text("Daily Challenge").font(style.display(21))
+                                        .lineLimit(1).minimumScaleFactor(0.72)
+                                    Text("×2").font(style.display(17)).foregroundStyle(.white)
+                                        .padding(.horizontal, 8).padding(.vertical, 3)
+                                        .background(Color(rgb: 0xd83c17), in: Capsule())
+                                        .rotationEffect(.degrees(8))
+                                }
+                                Text(config.clue(RankingsConfig.day))
+                                    .font(.system(size: 14, weight: .medium, design: .rounded))
+                                    .lineLimit(2).minimumScaleFactor(0.82)
+                                    .multilineTextAlignment(.leading)
+                            }.frame(maxWidth: .infinity, alignment: .leading)
+                        }.padding(.horizontal, 12).frame(width: w, height: card)
+                    }.buttonStyle(ChallengeKey(poster: style)).accessibilityIdentifier("daily-challenge")
+                }.frame(width: w, height: card)
+                    .modifier(MenuArrival(delay: 0.15))
+                    .position(x: w/2, y: middle)
+            }
+            HStack(spacing: 12) {
+                Button(action: studio.rankings) { menuLabel("Rankings", "cup") }
+                Button(action: studio.settings) { menuLabel("Settings", "gear") }
+            }.buttonStyle(SecondaryKey(poster: style))
+                .frame(width: w, height: 46)
+                .modifier(MenuArrival(delay: 0.22))
+                .position(x: w/2, y: footer)
+        }.frame(width: w, height: height)
+            .position(x: CGFloat(stage.width/2), y: height/2)
+    }
+
+    private func menuLabel(_ title: String, _ icon: String, stacked: Bool = false) -> some View {
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: 1)) : AnyLayout(HStackLayout(spacing: 6))
+        let size: CGFloat = stacked ? 28 : 24
+        return layout {
+            MenuArt(name: icon).frame(width: size, height: size)
+                .rotationEffect(.degrees(stacked && icon != "info" ? (icon == "book" ? 7 : -8) : 0))
+            Text(title)
+        }.accessibilityElement(children: .ignore).accessibilityLabel(title)
     }
 
     @ViewBuilder
@@ -731,60 +964,92 @@ struct LettrixView: View {
         let h = CGFloat(stage.height)
         let width = min(340, CGFloat(stage.width) - 48)
         let progress = studio.status.level >= 12 ? 5 : studio.status.count % 5
-        HStack(spacing: 6) {
-            Text("LEVEL \(studio.status.level)").modifier(Ledger()).padding(.trailing, 4)
-            ForEach(0..<5, id: \.self) { i in
-                Capsule().fill(i < progress ? style.key : ink.opacity(0.18)).frame(width: 15, height: 7)
+        if studio.play == nil {
+            HStack(spacing: 46) {
+                stat("Best", studio.best.formatted(number))
+                stat("Words", studio.collected.count.formatted(number))
+            }.position(x: x, y: h * 0.36)
+        } else {
+            HStack(spacing: 6) {
+                Text("LEVEL \(studio.status.level)").modifier(Ledger()).padding(.trailing, 4)
+                ForEach(0..<5, id: \.self) { i in
+                    Capsule().fill(i < progress ? style.key : ink.opacity(0.18)).frame(width: 15, height: 7)
+                }
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Paused, level \(studio.status.level), \(progress) of 5 words")
+            .position(x: x, y: h * 0.065)
+            HStack {
+                stat("Score", studio.status.score.formatted(number))
+                Spacer()
+                stat("Words", studio.status.count.formatted(number))
+                Spacer()
+                stat("Best", studio.best.formatted(number))
+            }.lineLimit(1).minimumScaleFactor(0.7).frame(width: width * 0.87).position(x: x, y: h * 0.36)
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Paused, level \(studio.status.level), \(progress) of 5 words")
-        .position(x: x, y: h * 0.065)
-        HStack {
-            stat("Score", studio.status.score.formatted(number))
-            Spacer()
-            stat("Words", studio.status.count.formatted(number))
-            Spacer()
-            stat("Best", studio.best.formatted(number))
-        }.lineLimit(1).minimumScaleFactor(0.7).frame(width: width * 0.87).position(x: x, y: h * 0.36)
-        HStack(spacing: 13) {
-            Button(action: studio.resume) {
-                Label("Resume", systemImage: "play.fill")
-                    .font(style.display(22))
-                    .frame(maxWidth: .infinity, minHeight: 56)
-                    .background(style.key, in: RoundedRectangle(cornerRadius: style.radius))
-            }.buttonStyle(KeyStyle(shadow: style == .gloss ? Color(rgb: 0xb33817) : ink, poster: style))
-            Button(action: studio.start) {
-                Image(systemName: "arrow.counterclockwise")
-                    .font(.system(size: 22, weight: .bold)).foregroundStyle(style.paper)
-                    .frame(width: 56, height: 56).background(ink, in: RoundedRectangle(cornerRadius: style.radius))
-            }.accessibilityLabel("Start over").buttonStyle(KeyStyle(shadow: ink.opacity(0.3), poster: style))
-        }.frame(width: width).position(x: x, y: h * 0.49)
-        HStack(spacing: 24) {
-            Toggle("Sound", isOn: $studio.soundEnabled)
-            Toggle("Haptics", isOn: $studio.haptics)
-        }.font(style.display(16))
+        let row = min(74, max(52, h * 0.09))
+        let settings = studio.play == nil
+        let actionHeight: CGFloat = settings ? 54 : 56
+        let actionTop = h - 24 - actionHeight
+        let actionY = actionTop + actionHeight / 2
+        let statsBottom = h * 0.36 + 24
+        let spacing = (actionTop - statsBottom - 2 * row - 64) / 3
+        let panelY = statsBottom + spacing + row
+        let linksY = actionTop - spacing - 32
+        let panel = RoundedRectangle(cornerRadius: min(24, style.radius), style: .continuous)
+        VStack(spacing: 0) {
+            HStack(spacing: width < 300 ? 12 : 22) {
+                Toggle("Sound", isOn: $studio.soundEnabled)
+                Toggle("Haptics", isOn: $studio.haptics)
+            }
             .toggleStyle(.switch).tint(style == .relief ? Color(rgb: 0x23757b) : style.key)
-            .frame(width: width).position(x: x, y: h * 0.62)
-        HStack {
-            Text("Style").font(style.display(16))
-            Spacer()
-            posterPicker
-        }.frame(width: width).position(x: x, y: h * 0.745)
-        HStack(spacing: 10) {
-            Button("How to play") { studio.help() }.frame(width: (width - 20) * 0.42)
-            Button("Words", action: studio.words).frame(width: (width - 20) * 0.32)
-            Button("Info") { studio.help(info: true) }.frame(width: (width - 20) * 0.26)
+            .frame(height: row)
+            Rectangle().fill(ink.opacity(0.13)).frame(height: 1)
+            HStack {
+                Text("Style")
+                Spacer()
+                posterPicker
+            }.frame(height: row)
         }
-        .buttonStyle(SecondaryKey(poster: style))
-        .frame(width: width).position(x: x, y: h * 0.88)
+        .font(style.display(16)).lineLimit(1).minimumScaleFactor(0.78)
+        .padding(.horizontal, width < 300 ? 12 : 18)
+        .frame(width: width)
+        .background(panel.fill(Color.white.opacity(style == .punch ? 0.19 : 0.65))
+            .shadow(color: ink.opacity(0.08), radius: 0, y: 3))
+        .overlay(panel.strokeBorder(ink.opacity(0.10)))
+        .position(x: x, y: panelY)
+        let third = (width - 20) / 3
+        HStack(spacing: 10) {
+            Button { studio.help() } label: { menuLabel("How to play", "help", stacked: true) }.frame(width: third)
+            Button(action: studio.words) { menuLabel("Words", "book", stacked: true) }.frame(width: third)
+            Button { studio.help(info: true) } label: { menuLabel("Info", "info", stacked: true) }.frame(width: third)
+        }
+        .buttonStyle(SecondaryKey(poster: style, stacked: true))
+        .frame(width: width).position(x: x, y: linksY)
+        if settings {
+            primary("Done", width: width, action: studio.resume).position(x: x, y: actionY)
+        } else {
+            HStack(spacing: 13) {
+                Button(action: studio.resume) {
+                    Label("Resume", systemImage: "play.fill")
+                        .font(style.display(22))
+                        .frame(maxWidth: .infinity, minHeight: 56)
+                        .background(style.key, in: RoundedRectangle(cornerRadius: style.radius))
+                }.buttonStyle(KeyStyle(shadow: style == .gloss ? Color(rgb: 0xb33817) : ink, poster: style))
+                Button(action: studio.start) {
+                    Image(systemName: "arrow.counterclockwise")
+                        .font(.system(size: 22, weight: .bold)).foregroundStyle(style.paper)
+                        .frame(width: 56, height: 56).background(ink, in: RoundedRectangle(cornerRadius: style.radius))
+                }.accessibilityLabel("Start over").buttonStyle(KeyStyle(shadow: ink.opacity(0.3), poster: style))
+            }.frame(width: width).position(x: x, y: actionY)
+        }
     }
 
-    private func primary(_ label: String, icon: String, action: @escaping () -> Void) -> some View {
+    private func primary(_ label: String, width: CGFloat, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Label(label, systemImage: icon)
+            Text(label)
                 .font(style.display(21))
-                .padding(.horizontal, 31).frame(minHeight: 48)
+                .padding(.horizontal, 31).frame(minWidth: width, minHeight: 54)
                 .background(style.key, in: RoundedRectangle(cornerRadius: style.radius))
         }.buttonStyle(KeyStyle(shadow: style == .gloss ? Color(rgb: 0xb33817) : ink, poster: style))
     }
@@ -807,16 +1072,27 @@ private struct Ledger: ViewModifier {
 private struct SecondaryKey: ButtonStyle {
     let poster: Poster
 
+    var stacked = false
+    @Environment(\.accessibilityReduceMotion) private var reduced
+
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: min(poster.radius, 12), style: .continuous)
-        configuration.label
-            .font(poster.display(16))
+        let pressed = configuration.isPressed
+        let shape = RoundedRectangle(cornerRadius: min(poster.radius, 18), style: .continuous)
+        let edge = poster == .gloss ? Color(rgb: 0xd5c8b4) : poster == .relief ? Color(rgb: 0xaebfc9) : poster.ink
+        let face = poster == .gloss ? Color(rgb: 0xfff6e4) : poster == .relief ? Color(rgb: 0xe8eef2) : Color(rgb: 0xffdf73)
+        return configuration.label
+            .font(poster.display(stacked ? 15 : 16))
             .foregroundStyle(poster.ink)
-            .lineLimit(1).minimumScaleFactor(0.85)
-            .frame(maxWidth: .infinity, minHeight: 46)
-            .background(shape.fill(poster.ink.opacity(configuration.isPressed ? 0.13 : 0.035)))
-            .overlay(shape.strokeBorder(poster.ink.opacity(configuration.isPressed ? 0.65 : 0.28)))
+            .lineLimit(1).minimumScaleFactor(0.77)
+            .padding(.horizontal, 4)
+            .frame(maxWidth: .infinity, minHeight: stacked ? 64 : 46)
+            .background(shape.fill(LinearGradient(colors: [poster == .punch ? face : .white, face], startPoint: .top, endPoint: .bottom)))
+            .overlay(shape.strokeBorder(edge, lineWidth: 1))
+            .background(shape.fill(edge).offset(x: poster == .punch && !pressed ? -3 : 0, y: pressed ? 0 : 3))
             .contentShape(shape)
+            .scaleEffect(pressed && !reduced ? 0.96 : 1)
+            .offset(y: pressed && !reduced ? 3 : 0)
+            .animation(reduced ? nil : .spring(duration: pressed ? 0.12 : 0.32, bounce: pressed ? 0 : 0.38), value: pressed)
     }
 }
 
@@ -851,5 +1127,61 @@ private struct KeyStyle: ButtonStyle {
             .offset(y: configuration.isPressed ? 2 : 0)
             .scaleEffect(x: gloss && configuration.isPressed ? 1.02 : 1, y: gloss && configuration.isPressed ? 0.91 : 1)
             .animation(gloss && !reduced ? .spring(duration: 0.31, bounce: 0.44) : nil, value: configuration.isPressed)
+    }
+}
+
+private struct StarIcon: View {
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    var body: some View {
+        MenuArt(name: "star").frame(width: 60, height: 60)
+            .shadow(color: .orange.opacity(0.24), radius: 3, y: 4)
+            .phaseAnimator(reduced ? [false] : [false, true]) { star, up in
+                star.rotationEffect(.degrees(up ? 4 : -9)).offset(y: up ? -3 : 1)
+            } animation: { _ in .easeInOut(duration: 1.45) }
+    }
+}
+
+private struct ChallengeKey: ButtonStyle {
+    let poster: Poster
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: poster == .gloss ? 24 : 6, style: .continuous)
+        let edge = poster == .relief ? Color(rgb: 0x80bdb6) : Color(rgb: 0xe4a02a)
+        let base = poster == .relief ? Color(rgb: 0xd4f4ed) : Color(rgb: 0xffdf88)
+        configuration.label.foregroundStyle(poster.ink)
+            .background(LinearGradient(colors: [.white.opacity(0.78), base], startPoint: .top, endPoint: .bottom).background(base).clipShape(shape))
+            .overlay(shape.strokeBorder(edge, lineWidth: 1.5))
+            .compositingGroup()
+            .shadow(color: edge, radius: 0, y: configuration.isPressed ? 0 : 4)
+            .shadow(color: edge.opacity(0.18), radius: 4, y: 6)
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .animation(reduced ? nil : .spring(duration: 0.32, bounce: 0.4), value: configuration.isPressed)
+    }
+}
+
+struct MenuArt: View {
+    let name: String
+    private static let images = Dictionary(uniqueKeysWithValues: ["star", "gear", "cup", "help", "book", "info"].map {
+        ($0, UIImage(named: "menu-" + $0 + ".png") ?? UIImage())
+    })
+
+    var body: some View {
+        if let image = Self.images[name] {
+            Image(uiImage: image).renderingMode(.original).resizable().accessibilityHidden(true)
+        }
+    }
+}
+
+private struct MenuArrival: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var entered = false
+    let delay: Double
+
+    func body(content: Content) -> some View {
+        content.opacity(entered || reduced ? 1 : 0)
+            .offset(y: entered || reduced ? 0 : 12)
+            .onAppear {
+                withAnimation(.spring(duration: 0.5, bounce: 0.22).delay(delay)) { entered = true }
+            }
     }
 }

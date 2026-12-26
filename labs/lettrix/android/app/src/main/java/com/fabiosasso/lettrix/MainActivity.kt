@@ -32,6 +32,19 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
     private var play: Play? = null
     private var screen = Screen.SPLASH
     private var previous = Screen.SPLASH
+    private var rankingPage: RankingsPage? = null
+    private val config by lazy { org.json.JSONObject(assets.open("ranking.json").bufferedReader().use { it.readText() }) }
+    private fun target(day: Long) = config.getJSONArray("words").let { it.getString((day % it.length()).toInt()) }
+    private var clue: TextView? = null
+    private var bulb: ImageButton? = null
+    private var splashDay = 0L
+    private fun hint(word: String) = config.getJSONObject("clues").getString(word) + " · " + word.length + " letters"
+    private fun dailyDeck(): DailyDeck {
+        val day = System.currentTimeMillis()/86400000L
+        val openings = config.getJSONArray("openings")
+        fun strings(array: org.json.JSONArray) = List(array.length()) { array.getString(it) }
+        return DailyDeck(strings(openings.getJSONArray((day % openings.length()).toInt())), strings(config.getJSONArray("deck")), day)
+    }
     private var wordsPage: WordsPage? = null
     private lateinit var spellings: List<String>
     private var poster = Poster.GLOSS
@@ -59,6 +72,7 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        if (getString(R.string.games_project_id) != "0") com.google.android.gms.games.PlayGamesSdk.initialize(this)
         if (Build.VERSION.SDK_INT < 35) {
             @Suppress("DEPRECATION")
             window.setDecorFitsSystemWindows(false)
@@ -76,7 +90,7 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
             val cutout = insets.getInsets(WindowInsets.Type.displayCutout())
             v.setPadding(cutout.left, maxOf(cutout.top,dp(12f)), cutout.right, cutout.bottom)
             val keyboard = insets.getInsets(WindowInsets.Type.ime()).bottom
-            wordsPage?.setPadding(0,0,0,maxOf(0,keyboard-cutout.bottom))
+            (rankingPage ?: wordsPage)?.setPadding(0,0,0,maxOf(0,keyboard-cutout.bottom))
             WindowInsets.CONSUMED
         }
         board = Board(this)
@@ -132,25 +146,53 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
             root.performHapticFeedback(if (c == Cue.SCORE) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.CLOCK_TICK)
     }
 
+    private var pendingChallenge: Boolean? = null
+    private fun enterPage(view: View, theme: Boolean = false) {
+        if (reduced) return
+        view.animate().cancel()
+        view.alpha = if (theme) .55f else .18f
+        view.translationY = dp(if (theme) 0f else 14f).toFloat()
+        view.scaleX = if (theme) .94f else .985f
+        view.scaleY = view.scaleX
+        view.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
+            .setDuration(if (theme) 360 else 245)
+            .setInterpolator(android.view.animation.OvershootInterpolator(if (theme) 1.25f else .55f)).start()
+    }
+
     private fun show(next: Screen) {
+        if (next == Screen.SPLASH) play = null
         screen = next
         syncSensors()
         elapsed = 0f
         last = 0L
         layout()
+        enterPage(controls)
     }
-    private fun start() {
+    private fun start() = begin(screen != Screen.SPLASH && play?.run?.challenge == true)
+    private fun begin(challenge: Boolean) {
+        if (screen == Screen.SPLASH && !prefs.getBoolean("didPractice",false)) {
+            pendingChallenge = challenge
+            previous = Screen.SPLASH
+            show(Screen.HELP)
+            return
+        }
         collectedCount = 0
-        play = Play(Round(lexicon ?: return),reduced,::cue)
+        play = Play(Round(lexicon ?: return, dailyDeck = if (challenge) dailyDeck() else null).apply { target = this@MainActivity.target(day) },reduced,::cue)
         show(Screen.GAME)
     }
     private fun exitScreen() {
+        rankingPage?.let { it.back(); return }
         wordsPage?.let { it.back(); return }
         when (screen) {
             Screen.INFO -> show(Screen.PAUSE)
-            Screen.HELP -> show(previous)
+            Screen.HELP -> {
+                val challenge = pendingChallenge
+                pendingChallenge = null
+                if (challenge != null || stage.demo?.lesson == 3) prefs.edit().putBoolean("didPractice",true).apply()
+                if (challenge != null) begin(challenge) else show(previous)
+            }
             Screen.GAME -> show(Screen.PAUSE)
-            Screen.PAUSE -> show(Screen.GAME)
+            Screen.PAUSE -> show(if (play == null) Screen.SPLASH else Screen.GAME)
             Screen.OVER -> show(Screen.SPLASH)
             Screen.SPLASH -> finish()
         }
@@ -179,11 +221,7 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
                 }
                 MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> id = null
                 MotionEvent.ACTION_UP -> if (id != null && p?.id == id && game.canPlay) {
-                    when {
-                        dy >= 22 && dy >= abs(dx)*.9f -> game.input(Input.DROP)
-                        abs(dx) >= 18 && abs(dx) > abs(dy) -> game.input(if (dx < 0) Input.LEFT else Input.RIGHT)
-                        maxTravel < 10 -> game.input(Input.FLIP)
-                    }
+                    gestureInput(dx,dy,maxTravel)?.let { game.input(it) }
                     id = null
                 }
             }
@@ -192,7 +230,7 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_ESCAPE && wordsPage != null) { exitScreen(); return true }
+        if (keyCode == KeyEvent.KEYCODE_ESCAPE && (wordsPage != null || rankingPage != null)) { exitScreen(); return true }
         if (screen != Screen.GAME) return super.onKeyDown(keyCode,event)
         val action = when (keyCode) {
             KeyEvent.KEYCODE_DPAD_LEFT -> Input.LEFT
@@ -281,57 +319,74 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
         }
     }
 
-    private fun primary(text: String,y: Float,action: () -> Unit) {
-        val w = if (text == "Play   →") 144f else 182f
+    private fun primary(text: String,y: Float,w: Float,action: () -> Unit) {
+        val height = 54f
         val x = stage.w/2
-        label("",x + if (poster == Poster.GLOSS) 0 else -3,y+3,w,48f,1f).background =
+        label("",x + if (poster == Poster.GLOSS) 0 else -3,y+3,w,height,1f).background =
             shape(if (poster == Poster.GLOSS) 0xb33817 else ink,poster.radius)
-        label(text,x,y,w,48f,20f,action=action).apply {
+        label(text,x,y,w,height,20f,action=action).apply {
             background = shape(poster.key,poster.radius)
             plastic()
         }
     }
 
-    private fun pauseMenu(game: Play) {
+    private fun pauseMenu(game: Play?) {
         val x = stage.w/2
         val h = stage.h
         val width = min(stage.w-48,340f)
         val left = x-width/2
         val accent = if (poster == Poster.RELIEF) 0x23757b else poster.key
-        val filled = if (game.run.level >= 12) 5 else game.run.found.size % 5
-        label("LEVEL " + game.run.level,x-53,h*.065f,82f,28f,12f,true)
-        repeat(5) { i ->
-            label("",x+5+i*19,h*.065f,15f,7f,1f).apply {
-                background = shape(if (i < filled) accent else ink,4f)
-                if (i >= filled) alpha = .16f
+        if (game == null) {
+            val count = prefs.getStringSet("collection",emptySet()).orEmpty().size
+            listOf("BEST" to best,"WORDS" to count).forEachIndexed { i,pair ->
+                val cx = x+(i-.5f)*width*.4f
+                label(pair.first,cx,h*.36f-14,width/3,20f,11f,true)
+                label(number(pair.second),cx,h*.36f+9,width/3,32f,22f)
             }
-        }
-        listOf("SCORE" to game.score,"WORDS" to game.run.found.size,"BEST" to best).forEachIndexed { i,pair ->
-            val cx = x+(i-1)*width/3
-            label(pair.first,cx,h*.36f-14,width/3,20f,11f,true)
-            label(number(pair.second),cx,h*.36f+9,width/3,32f,22f)
-        }
-        val y = h*.49f
-        label("",x-35,y+4,width-70,56f,1f).background =
-            shape(if (poster == Poster.GLOSS) 0xb33817 else ink,poster.radius)
-        label("▶   Resume",x-35,y,width-70,56f,20f) { show(Screen.GAME) }.apply {
-            background = shape(poster.key,poster.radius)
-            contentDescription = "Resume"
-            plastic()
-        }
-        label("↺",x+width/2-28,y,56f,56f,28f,action=::start).apply {
-            background = shape(ink,poster.radius)
-            setTextColor(opaque(poster.paper))
-            contentDescription = "Start over"
-            plastic()
+        } else {
+            val filled = if (game.run.level >= 12) 5 else game.run.found.size % 5
+            label("LEVEL " + game.run.level,x-53,h*.065f,82f,28f,12f,true)
+            repeat(5) { i ->
+                label("",x+5+i*19,h*.065f,15f,7f,1f).apply {
+                    background = shape(if (i < filled) accent else ink,4f)
+                    if (i >= filled) alpha = .16f
+                }
+            }
+            listOf("SCORE" to game.score,"WORDS" to game.run.found.size,"BEST" to best).forEachIndexed { i,pair ->
+                val cx = x+(i-1)*width/3
+                label(pair.first,cx,h*.36f-14,width/3,20f,11f,true)
+                label(number(pair.second),cx,h*.36f+9,width/3,32f,22f)
+            }
+
         }
 
+        val row = (h*.09f).coerceIn(52f,74f)
+        val actionHeight = if (game == null) 54f else 56f
+        val actionTop = h-24-actionHeight
+        val actionY = actionTop+actionHeight/2
+        val statsBottom = h*.36f+24
+        val spacing = (actionTop-statsBottom-2*row-64)/3
+        val middle = statsBottom+spacing+row
+        val linksY = actionTop-spacing-32
+        val inset = if (width < 300) 12f else 18f
+        val gap = if (width < 300) 6f else 11f
+        val radius = min(24f,poster.radius)
+        label("",x,middle+3,width,row*2,1f).apply {
+            background = shape(ink,radius)
+            alpha = .08f
+        }
+        label("",x,middle,width,row*2,1f).background = GradientDrawable().apply {
+            cornerRadius = dp(radius).toFloat()
+            setColor(if (poster == Poster.PUNCH) 0x30ffffff else 0xa6ffffff.toInt())
+            setStroke(dp(1f),(ink and 0xffffff) or 0x19000000)
+        }
+        label("",x,middle,width-2*inset,1f,1f).setBackgroundColor((ink and 0xffffff) or 0x21000000)
         fun feedback(title: String,key: String,enabled: Boolean,start: Float,change: (Boolean) -> Unit) {
             val toggle = Switch(this).apply {
                 text = title
                 setTextColor(ink)
                 typeface = fonts.getValue(poster)
-                setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP,16f)
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP,if (width < 300) 14f else 16f)
                 isChecked = enabled
                 isSoundEffectsEnabled = false
                 showText = false
@@ -347,57 +402,59 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
                     change(checked)
                 }
             }
-            controls.addView(toggle,FrameLayout.LayoutParams(dp(width/2-12),dp(48f)).apply {
+            controls.addView(toggle,FrameLayout.LayoutParams(dp(width/2-inset-gap),dp(48f)).apply {
                 leftMargin = dp(start)
-                topMargin = dp(h*.62f-24)
+                topMargin = dp(middle-row/2-24)
             })
         }
-        feedback("Sound","sound",sound,left) {
+        feedback("Sound","sound",sound,left+inset) {
             sound = it
             if (it) cue(Cue.POP)
         }
-        feedback("Haptics","haptics",tactile,x+12) {
+        feedback("Haptics","haptics",tactile,x+gap) {
             tactile = it
             if (it) root.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
         }
-        label("Style",left+32,h*.745f,64f,44f,16f).gravity = Gravity.CENTER_VERTICAL
-        posterPicker(x+width/2)
-        val available = width - 20
-        var startX = left
-        fun secondary(title: String, fraction: Float, action: () -> Unit) {
-            val w = available * fraction
-            fun face(pressed: Boolean) = GradientDrawable().apply {
-                cornerRadius = dp(min(12f,poster.radius)).toFloat()
-                val rgb = ink and 0xffffff
-                setColor(rgb or (if (pressed) 0x21000000 else 0x09000000))
-                setStroke(dp(1f),rgb or (if (pressed) 0xa6000000.toInt() else 0x47000000))
-            }
-            label(title,startX+w/2,h*.88f,w,46f,14f,action=action).apply {
-                background = android.graphics.drawable.StateListDrawable().apply {
-                    addState(intArrayOf(android.R.attr.state_pressed),face(true))
-                    addState(intArrayOf(),face(false))
-                }
-            }
-            startX += w + 10
-        }
-        secondary("How to play",.42f) {
+        label("Style",left+inset+32,middle+row/2,64f,44f,16f).gravity = Gravity.CENTER_VERTICAL
+        posterPicker(x+width/2-inset,middle+row/2)
+        val third = (width - 20)/3
+        secondary("How to play","help",x-third-10,linksY,third,true) {
             previous = Screen.PAUSE
             show(Screen.HELP)
         }
-        secondary("Words",.32f,::dictionary)
-        secondary("Info",.26f) { show(Screen.INFO) }
+        secondary("Words","book",x,linksY,third,true,::dictionary)
+        secondary("Info","info",x+third+10,linksY,third,true) { show(Screen.INFO) }
+        if (game == null) {
+            primary("Done",actionY,width) { show(Screen.SPLASH) }
+        } else {
+            val y = actionY
+            label("",x-35,y+4,width-70,56f,1f).background =
+                shape(if (poster == Poster.GLOSS) 0xb33817 else ink,poster.radius)
+            label("▶   Resume",x-35,y,width-70,56f,20f) { show(Screen.GAME) }.apply {
+                background = shape(poster.key,poster.radius)
+                contentDescription = "Resume"
+                plastic()
+            }
+            label("↺",x+width/2-28,y,56f,56f,28f,action=::start).apply {
+                background = shape(ink,poster.radius)
+                setTextColor(opaque(poster.paper))
+                contentDescription = "Start over"
+                plastic()
+            }
+        }
     }
 
-    private fun posterPicker(right: Float) {
+    private fun posterPicker(right: Float,y: Float) {
         val pitch = 44f
         for (style in Poster.entries) {
             val x = right-20 + pitch * (style.ordinal-2)
             val active = style == poster
-            val button = label("A",x,stage.h*.745f,36f,36f,21f) {
+            val button = label("A",x,y,36f,36f,21f) {
                 prefs.edit().putInt("poster",style.ordinal).apply()
                 poster = style
                 elapsed = 0f
                 layout()
+                enterPage(controls,true)
             }
             button.typeface = fonts.getValue(style)
             button.background = shape(style.paper,7f,if (active) 1.6f else 0f)
@@ -413,12 +470,182 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
         }
     }
 
+    private val menuArt by lazy {
+        listOf("star","cup","gear","help","book","info").associateWith { name ->
+            assets.open("menu-" + name + ".png").use { BitmapFactory.decodeStream(it) }
+        }
+    }
+
+    private fun secondary(title: String, icon: String, x: Float, y: Float, width: Float,
+                          stacked: Boolean = false, click: () -> Unit) {
+        val edge = when (poster) {
+            Poster.GLOSS -> 0xd5c8b4
+            Poster.RELIEF -> 0xaebfc9
+            Poster.PUNCH -> ink
+        }
+        val face = when (poster) {
+            Poster.GLOSS -> 0xfff6e4
+            Poster.RELIEF -> 0xe8eef2
+            Poster.PUNCH -> 0xffdf73
+        }
+        val radius = min(18f,poster.radius)
+        val depth = dp(3f)
+        val side = if (poster == Poster.PUNCH) depth else 0
+        val height = if (stacked) 64f else 46f
+        val top = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(if (poster == Poster.PUNCH) opaque(face) else Color.WHITE,opaque(face))).apply {
+            cornerRadius = dp(radius).toFloat()
+            setStroke(dp(1f),opaque(edge))
+        }
+        val base = shape(edge,radius)
+        val layers = android.graphics.drawable.LayerDrawable(arrayOf(base,top)).apply {
+            setLayerInset(0,0,depth,side,0)
+            setLayerInset(1,side,0,0,depth)
+        }
+        label(title,x,y+1.5f,width,height+3,if (stacked) 15f else 16f,action=click).apply {
+            background = layers
+            val size = dp(if (stacked) 28f else 24f)
+            val image = android.graphics.drawable.BitmapDrawable(resources,menuArt.getValue(icon))
+            image.setBounds(0,0,size,size)
+            compoundDrawablePadding = dp(if (stacked) 1f else 6f)
+            setSingleLine()
+            includeFontPadding = false
+            val available = dp(width-8)-side - if (stacked) 0 else size+compoundDrawablePadding
+            if (paint.measureText(title) > available) {
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,textSize*available/paint.measureText(title))
+            }
+            val inset = if (stacked) 0 else maxOf(0,(dp(width)-side-size-compoundDrawablePadding-paint.measureText(title).roundToInt())/2)
+            // TextView pins a top drawable to the padding, even with CENTER gravity.
+            // Center the icon and label together within the raised face.
+            val vertical = if (stacked) maxOf(0,(dp(height)-size-compoundDrawablePadding-lineHeight)/2) else 0
+            setPadding(inset+side,vertical,inset,vertical+depth)
+            if (stacked) setCompoundDrawables(null,image,null,null)
+            else setCompoundDrawables(image,null,null,null)
+            if (!reduced) {
+                fun press(down: Boolean) = android.animation.ObjectAnimator.ofPropertyValuesHolder(this,
+                    android.animation.PropertyValuesHolder.ofFloat(View.TRANSLATION_Y,if (down) depth.toFloat() else 0f),
+                    android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X,if (down) .96f else 1f),
+                    android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y,if (down) .96f else 1f)).apply {
+                    duration = if (down) 90L else 320L
+                    interpolator = android.view.animation.OvershootInterpolator(if (down) 0f else 2f)
+                }
+                val down = press(true)
+                val up = press(false)
+                stateListAnimator = android.animation.StateListAnimator().apply {
+                    addState(intArrayOf(android.R.attr.state_pressed),down)
+                    addState(intArrayOf(),up)
+                }
+            }
+        }
+    }
+
+    private fun homeMenu(x: Float, h: Float) {
+        val width = min(stage.w-40,346f)
+        val left = x-width/2
+        val gap = if (h < 660) 12f else 19f
+        val height = if (h < 660) 88f else 98f
+        val footer = h - 24 - 23
+        val playY = min(h*.55f,footer-23-height-27-32)
+        val playStart = controls.childCount + 1
+        label("MAKE WORDS FROM FALLING LETTERS",x,playY-34-gap,stage.w,22f,10f,true)
+        primary("Play",playY,width,::start)
+        val cardStart = controls.childCount
+        splashDay = System.currentTimeMillis()/86400000L
+        val hint = hint(target(splashDay)).replace(" letters", "\u00a0letters")
+        val mid = (playY+27+footer-23)/2
+        val cool = poster == Poster.RELIEF
+        val edge = opaque(if (cool) 0x80bdb6 else 0xe4a02a)
+        val radius = if (poster == Poster.GLOSS) 24f else 6f
+        label("",x,mid+4,width,height,1f).background = shape(edge,radius)
+        val card = LinearLayout(this).apply cardView@{
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12f),0,dp(12f),0)
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,if (cool)
+                intArrayOf(Color.WHITE,opaque(0xd4f4ed)) else intArrayOf(opaque(0xfff8e5),opaque(0xffdf88))).apply {
+                cornerRadius = dp(radius).toFloat()
+                setStroke(dp(1.5f),edge)
+            }
+            contentDescription = "Daily Challenge, double points. " + hint
+            isFocusable = true
+            setOnClickListener { begin(true) }
+            if (!reduced) stateListAnimator = android.animation.StateListAnimator().apply {
+                for (pressed in listOf(true,false)) {
+                    val scale = if (pressed) .96f else 1f
+                    addState(if (pressed) intArrayOf(android.R.attr.state_pressed) else intArrayOf(),
+                        android.animation.ObjectAnimator.ofPropertyValuesHolder(this@cardView,
+                            android.animation.PropertyValuesHolder.ofFloat("scaleX",scale),
+                            android.animation.PropertyValuesHolder.ofFloat("scaleY",scale)).setDuration(125))
+                }
+            }
+        }
+        val star = ImageView(this).apply {
+            setImageBitmap(menuArt["star"])
+            rotation = -9f
+            if (!reduced) startAnimation(android.view.animation.RotateAnimation(0f,13f,
+                android.view.animation.Animation.RELATIVE_TO_SELF,.5f,
+                android.view.animation.Animation.RELATIVE_TO_SELF,.5f).apply {
+                duration = 1450
+                repeatCount = android.view.animation.Animation.INFINITE
+                repeatMode = android.view.animation.Animation.REVERSE
+            })
+        }
+        card.addView(star,dp(60f),dp(60f))
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(9f),0,0,0)
+        }
+        val line = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; isBaselineAligned = false }
+        fun copy(value: String, low: Int, high: Int, lines: Int = 1) = TextView(this).apply {
+            text = value
+            typeface = fonts.getValue(poster)
+            setTextColor(ink)
+            maxLines = lines
+            gravity = Gravity.CENTER_VERTICAL
+            setAutoSizeTextTypeUniformWithConfiguration(low,high,1,android.util.TypedValue.COMPLEX_UNIT_DIP)
+        }
+        val heading = copy("Daily Challenge",13,21)
+        line.addView(heading,dp(min(164f,width-141)),dp(32f))
+        line.addView(copy("×2",15,17).apply {
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            rotation = 8f
+            background = shape(0xd83c17,15f)
+        },dp(40f),dp(26f))
+        body.addView(line)
+        body.addView(copy(hint,11,14,2).apply { typeface = Typeface.DEFAULT_BOLD },-1,dp(40f))
+        card.addView(body,LinearLayout.LayoutParams(0,-2,1f))
+        controls.addView(card,FrameLayout.LayoutParams(dp(width),dp(height)).apply {
+            leftMargin = dp(left); topMargin = dp(mid-height/2)
+        })
+        val half = (width-12)/2
+        val toolsStart = controls.childCount
+        secondary("Rankings","cup",left+half/2,footer,half,click=::rankings)
+        secondary("Settings","gear",x+6+half/2,footer,half) { show(Screen.PAUSE) }
+        if (!reduced) for (i in playStart until controls.childCount) {
+            val delay = when {
+                i < cardStart -> 80L
+                i < toolsStart -> 150L
+                else -> 220L
+            }
+            controls.getChildAt(i).startAnimation(android.view.animation.AnimationSet(false).apply {
+                addAnimation(android.view.animation.AlphaAnimation(0f,1f).apply { duration = 230 })
+                addAnimation(android.view.animation.TranslateAnimation(0f,0f,dp(12f).toFloat(),0f).apply {
+                    duration = 500
+                    interpolator = android.view.animation.OvershootInterpolator(1.25f)
+                })
+                startOffset = delay
+            })
+        }
+    }
+
     private fun layout() {
         if (stage.w < 2) return
         settled = false
         controls.removeAllViews()
         noteWord = null
         receipt = null
+        clue = null
+        bulb = null
         status = ""
         val s = stage
         val x = s.w/2
@@ -432,12 +659,55 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
             label(error ?: "Loading letters…",x,h/2,s.w,64f,15f)
             return
         }
-        when (screen) {
-            Screen.SPLASH -> {
-                label("MAKE WORDS FROM FALLING LETTERS",x,h*.58f-36,s.w,24f,10f,true)
-                primary("Play   →",h*.58f+16,::start)
+        if (screen == Screen.SPLASH || screen == Screen.PAUSE) {
+            val home = screen == Screen.SPLASH
+            val width = if (home) min(s.w,660f) else minOf(s.w*.85f,h*.54f,510f)
+            val y = if (home) min(h*.32f,max(h*.16f,h-390)) else h*.21f
+            val scene = scenes.getValue(poster)
+            scene.tapTime = -10f
+            val target = View(this)
+            target.setOnTouchListener { v,e ->
+                if (e.actionMasked == MotionEvent.ACTION_UP && !reduced) {
+                    scene.tapTime = elapsed
+                    scene.tapPosition = (e.x/v.width).coerceIn(0f,.999f)
+                    cue(Cue.POP)
+                }
+                true
             }
+            controls.addView(target,FrameLayout.LayoutParams(dp(width),dp(width*.28f)).apply {
+                leftMargin = dp(x-width/2)
+                topMargin = dp(y-width*.14f)
+            })
+        }
+        when (screen) {
+            Screen.SPLASH -> homeMenu(x,h)
             Screen.GAME -> {
+                play?.run?.takeIf { it.challenge }?.let { run ->
+                    clue = label(hint(run.target),x,s.keys-66,s.strip,48f,14f).apply {
+                        typeface = Typeface.DEFAULT_BOLD
+                        maxLines = 3
+                        includeFontPadding = false
+                        setAutoSizeTextTypeUniformWithConfiguration(11,14,1,android.util.TypedValue.COMPLEX_UNIT_DIP)
+                    }
+                    val accent = when (poster) {
+                        Poster.GLOSS -> opaque(0xb33215)
+                        Poster.RELIEF -> opaque(0x226970)
+                        Poster.PUNCH -> ink
+                    }
+                    bulb = ImageButton(this).apply {
+                        contentDescription = "Show daily hint"
+                        setImageResource(R.drawable.daily_hint)
+                        setColorFilter(accent)
+                        background = android.graphics.drawable.InsetDrawable(GradientDrawable().apply {
+                            shape = GradientDrawable.OVAL
+                            setColor((accent and 0xffffff) or 0x1a000000)
+                        },dp(5f))
+                        setOnClickListener { play?.revealHint(); updateStatus() }
+                        controls.addView(this,FrameLayout.LayoutParams(dp(44f),dp(44f)).apply {
+                            topMargin = dp(s.keys-88)
+                        })
+                    }
+                }
                 label("Ⅱ",s.w-36,20f,44f,44f,20f) { show(Screen.PAUSE) }.contentDescription = "Pause"
                 label("SCORE",s.edge+25,s.keys-29,50f,16f,10f,true).gravity = Gravity.START or Gravity.CENTER_VERTICAL
                 label("NEXT",s.w-s.edge-20,s.keys-29,40f,16f,10f,true).gravity = Gravity.END or Gravity.CENTER_VERTICAL
@@ -449,29 +719,71 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
                 }
                 updateStatus()
             }
-            Screen.PAUSE -> pauseMenu(requireNotNull(play))
+            Screen.PAUSE -> pauseMenu(play)
             Screen.OVER -> {
                 val game = requireNotNull(play)
-                label("Game over",x,h*.19f,s.w,52f,26f)
-                val y = h*.52f
-                val gap = min(46f,h*.067f)
-                listOf("WORDS" to game.run.found.size,"LEVEL" to game.run.level,"BEST" to best).forEachIndexed { i,pair ->
-                    val cx = x + (i-1)*min(106f,s.w*.29f)
-                    label(pair.first,cx,y-12,94f,20f,10f,true)
-                    label(number(pair.second),cx,y+10,106f,26f,17f)
+                val width = min(s.w-40,346f)
+                val daily = game.run.challenge
+                if (daily) {
+                    label("DAILY CHALLENGE",x+15,h*.14f-19,130f,24f,10f,true)
+                    controls.addView(ImageView(this).apply { setImageBitmap(menuArt["star"]) },
+                        FrameLayout.LayoutParams(dp(24f),dp(24f)).apply {
+                            leftMargin = dp(x-70)
+                            topMargin = dp(h*.14f-31)
+                        })
                 }
-                primary("Play again",y+gap*1.5f,::start)
-                label("Words",x,y+gap*2.7f,160f,42f,16f,action=::dictionary)
+                val title = if (!daily) "Game over" else
+                    (if (game.run.hit) "You found " else "The word was ") + game.run.target
+                label(title,x,h*.14f + (if (daily) 15 else 0),width,42f,30f).apply {
+                    setSingleLine()
+                    setAutoSizeTextTypeUniformWithConfiguration(18,30,1,android.util.TypedValue.COMPLEX_UNIT_DIP)
+                }
+                val y = h*.52f
+                val column = width/3
+                listOf("WORDS" to game.run.found.size,"LEVEL" to game.run.level,"BEST" to best).forEachIndexed { i,pair ->
+                    val cx = x + (i-1)*column
+                    if (i > 0) label("",cx-column/2,y,1f,40f,1f).setBackgroundColor((ink and 0xffffff) or 0x27000000)
+                    label(pair.first,cx,y-12,column,20f,10f,true)
+                    label(number(pair.second),cx,y+10,column-6,27f,20f).apply {
+                        setSingleLine()
+                        setAutoSizeTextTypeUniformWithConfiguration(13,20,1,android.util.TypedValue.COMPLEX_UNIT_DIP)
+                    }
+                }
+                val retry = min(h*.65f,h-169)
+                primary(if (daily) "Retry daily" else "Play again",retry,width,::start)
+                label(if (daily) "Play regular game" else "Daily Challenge",x,retry+60,width,44f,17f) { begin(!daily) }
+                val half = (width-12)/2
+                val canPost = game.run.score > 0 && prefs.getString("posted","") != game.run.roundID
+                secondary("Words","book",x-half/2-6,h-47,half,click=::dictionary)
+                secondary(if (canPost) "Post score" else "Rankings","cup",x+half/2+6,h-47,half,click=::rankings)
             }
             Screen.INFO, Screen.HELP -> {
                 s.demo = null
-                controls.addView(GuidePage(this,poster,screen == Screen.HELP,requireNotNull(play),s,
-                    ::exitScreen,::dictionary) {
+                controls.addView(GuidePage(this,poster,screen == Screen.HELP,play,s,
+                    ::exitScreen,::dictionary,::cue,pendingChallenge != null,reduced) {
                     elapsed = 0f
                     settled = false
                 })
             }
         }
+    }
+
+    private fun rankings() {
+        if (rankingPage != null) return
+        val round = if (screen == Screen.OVER) play?.run else null
+        val page = RankingsPage(this,poster,config,round,round?.target ?: target(System.currentTimeMillis()/86400000L)) {
+            window.insetsController?.hide(WindowInsets.Type.ime())
+            root.removeView(rankingPage)
+            rankingPage = null
+            controls.visibility = View.VISIBLE
+            layout()
+            immersive()
+        }
+        controls.visibility = View.INVISIBLE
+        rankingPage = page
+        root.addView(page,FrameLayout.LayoutParams(-1,-1))
+        enterPage(page)
+        root.requestApplyInsets()
     }
 
     private fun dictionary() {
@@ -488,6 +800,7 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
         controls.visibility = View.INVISIBLE
         wordsPage = page
         root.addView(page,FrameLayout.LayoutParams(-1,-1))
+        enterPage(page)
         root.requestApplyInsets()
     }
 
@@ -504,13 +817,37 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
             best = run.score
             prefs.edit().putInt("best",best).apply()
         }
-        val key = "${run.active?.id}:${run.active?.letter}:${run.score}:${p.score}"
+        val key = "${run.active?.id}:${run.active?.letter}:${run.score}:${p.score}:${p.showingHint}:${run.hit}"
         if (status == key && noteWord == p.noteWord) return
         status = key
+        if (run.challenge) {
+            val available = !run.hit && !p.showingHint
+            val alongside = available && p.receipt.isNotEmpty()
+            val left = if (alongside) stage.edge else stage.w/2-22
+            bulb?.let { button ->
+                val params = button.layoutParams as FrameLayout.LayoutParams
+                if (params.leftMargin != dp(left)) {
+                    params.leftMargin = dp(left)
+                    button.layoutParams = params
+                }
+                button.visibility = if (available) View.VISIBLE else View.INVISIBLE
+            }
+            if (!reduced && !run.hit && (clue?.visibility == View.VISIBLE) != p.showingHint) {
+                val shown = if (p.showingHint) clue else bulb
+                shown?.alpha = 0f
+                shown?.animate()?.alpha(1f)?.setDuration(200)?.start()
+            }
+            clue?.visibility = if (p.showingHint) View.VISIBLE else View.INVISIBLE
+            receipt?.apply {
+                visibility = if (p.showingHint) View.INVISIBLE else View.VISIBLE
+                setPadding(if (alongside) dp(48f) else 0,0,0,0)
+            }
+
+        }
         val word = p.noteWord
         if (word == null) {
             noteWord = null
-            receipt?.text = if (p.receipt.isEmpty()) "" else "CLEARED   " + p.receipt
+            receipt?.text = if (p.receipt.isEmpty()) "" else (if (p.daily) "DAILY ×2   " else "CLEARED   ") + p.receipt
         } else if (noteWord != word) {
             noteWord = word
             val view = receipt ?: return
@@ -571,11 +908,12 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
         if (!running) return
         Choreographer.getInstance().postFrameCallback(this)
         if (lexicon == null || !vk.ready || stage.w < 2) { loaded = false; return }
+        if (screen == Screen.SPLASH && splashDay != System.currentTimeMillis()/86400000L) loaded = false
         if (!loaded) { layout(); loaded = true; last = 0 }
         val dt = if (last == 0L) 0f else (now-last)/1e9f
         last = now
         if (wobble.step(dt)) settled = false
-        if (wordsPage != null || (settled && screen != Screen.GAME)) return
+        if (rankingPage != null || wordsPage != null || (settled && screen != Screen.GAME)) return
         elapsed += min(dt,.09f)
         if (screen == Screen.GAME) {
             play?.tick(dt)
@@ -585,7 +923,7 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
         }
         // Keep the final image of menu screens without repeatedly painting it.
         val submitted = vk.submit(scenes.getValue(poster),stage,screen,play,elapsed,reduced)
-        settled = submitted && screen != Screen.GAME && (reduced || (screen != Screen.HELP && elapsed >= .8f))
+        settled = submitted && screen != Screen.GAME && (reduced || (screen != Screen.SPLASH && screen != Screen.PAUSE && elapsed >= 1.2f))
     }
 
     override fun onDestroy() {

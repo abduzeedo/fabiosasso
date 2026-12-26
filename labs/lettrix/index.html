@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-    <title>Lettrix</title>
+    <title>Dropcase</title>
     <meta name="theme-color" content="#f5f0e5" />
     <meta name="description" content="Make words from falling letters." />
     <link rel="manifest" href="manifest.json" />
@@ -41,11 +41,11 @@
       </symbol>
       <symbol id="close" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5" /></symbol>
     </svg>
-    <main id="game" class="loading splash" aria-label="Lettrix word game">
-      <h1 class="sr-only">Lettrix</h1>
+    <main id="game" class="loading splash" aria-label="Dropcase word game">
+      <h1 class="sr-only">Dropcase</h1>
       <header>
         <div class="identity">
-          <canvas class="brand" width="408" height="144" aria-hidden="true">Lettrix</canvas>
+          <canvas class="brand" width="408" height="144" aria-hidden="true">Dropcase</canvas>
         </div>
         <div class="tools">
           <button data-action="pause" aria-label="Pause" title="Pause (Esc)">
@@ -64,9 +64,16 @@
       </section>
       <div class="welcome">
         <p>Make words from falling letters.</p>
-        <button class="key red" data-action="start" disabled>
-          Play <svg class="reverse"><use href="#arrow" /></svg>
+        <button class="key red" data-action="start" disabled>Play</button>
+        <button class="daily-link" data-action="daily" disabled>
+          <img src="assets/menu-star.png" alt="" width="64" height="64">
+          <span>Daily Challenge <b>×2</b></span>
+          <small></small>
         </button>
+        <div class="home-tools">
+          <button data-action="rankings"><img src="assets/menu-cup.png" alt="">Rankings</button>
+          <button data-action="pause"><img src="assets/menu-gear.png" alt="">Settings</button>
+        </div>
       </div>
       <section id="proof" aria-label="Game information">
         <div class="totals">
@@ -77,6 +84,10 @@
           <small>Next</small>
           <div class="readout"><span id="next" class="sr-only"></span></div>
         </div>
+        <div id="clue" role="status" hidden></div>
+        <button id="daily-hint" aria-label="Show daily hint" aria-controls="clue" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a7 7 0 0 0-5 12c1 1 1.5 2 1.5 3h7c0-1 .5-2 1.5-3A7 7 0 0 0 12 2ZM9 18.5h6v1.7H9ZM10 21.5h4a2.5 2.5 0 0 1-4 0Z"/></svg>
+        </button>
         <div id="meaning" role="status" aria-atomic="true" hidden></div>
         <div id="match">
           <small id="phase">On drop</small>
@@ -109,7 +120,7 @@
         <div id="actions"></div>
       </section>
     </dialog>
-    <noscript>Enable JavaScript to play Lettrix.</noscript>
+    <noscript>Enable JavaScript to play Dropcase.</noscript>
     <script type="module" src="game.mjs"></script>
   </body>
 </html>

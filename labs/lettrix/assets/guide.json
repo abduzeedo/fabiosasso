@@ -1,11 +1,12 @@
 {
   "lessons": [
-    {"tab":"Move","title":"Line it up","body":"Swipe right once to move the X one column past the A. Swipe left to move it back.","keys":"← or → to move"},
-    {"tab":"Flip","title":"Find the T","body":"Tap the board to change the falling letter. Each piece has four choices. Keep tapping to cycle through them.","keys":"A to go back, D to flip forward"},
-    {"tab":"Drop","title":"Finish CAT","body":"Swipe down to drop the T beside the A. It lands in its current column, even if your swipe goes a little sideways.","keys":"↓ or Space to drop"},
-    {"tab":"Clear","title":"Watch CAT pop","body":"Make a word of three or more letters, left to right or top to bottom. It clears automatically. An underline gives you a moment to add another letter.","keys":""}
+    {"tab":"Move","title":"Swipe right","body":"Swipe right on the letters to move X one column. Line it up beside the A.","keys":"→ to move right"},
+    {"tab":"Flip","title":"Tap to flip","body":"Tap the letters once to turn X into T. Each falling letter has four choices.","keys":"D or ↑ to flip"},
+    {"tab":"Drop","title":"Swipe down","body":"Swipe down on the letters to drop T into place and finish CAT.","keys":"↓ or Space to drop"},
+    {"tab":"Clear","title":"You made CAT!","body":"Words of three or more letters clear automatically. Build across or down. An underline gives you a moment to add another letter.","keys":""}
   ],
   "bonuses": [
+    {"title":"Daily Challenge","body":"Use the definition to find the mystery word. Its first clear earns double points. Everyone gets the same four choices each turn. Retry as often as you like. Your best posted score counts until midnight UTC."},
     {"title":"Crossing words","body":"Share a letter between two words to double both scores. CAT and TEA crossing at T earn 400 points together."},
     {"title":"Chain reactions","body":"If falling letters make another word, it scores double. The next clear scores triple, and so on."},
     {"title":"Empty board","body":"Clear every letter for an extra 5,000 points."},

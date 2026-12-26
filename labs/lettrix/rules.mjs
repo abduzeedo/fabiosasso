@@ -162,18 +162,28 @@ function opening(dictionary, draw, random) {
   });
 }
 
+// Index by deal number, never by board state, flip count or elapsed time.
+export function dailyHand(config, day, turn) {
+  const start = config.openings[day % config.words.length];
+  return start[turn] ?? config.deck[(day * 37 + turn - start.length) % config.deck.length];
+}
+
 export class Run {
-  constructor(dictionary, random = Math.random) {
+  constructor(dictionary, random = Math.random, challenge = null) {
     this.dictionary = dictionary;
     this.random = random;
-    this.draw = dispenser(random);
+    this.challenge = Boolean(challenge);
+    let turn = 0;
+    this.draw = challenge ? () => dailyHand(challenge.config,challenge.day,turn++) : dispenser(random);
     this.board = Array(WIDTH * HEIGHT).fill(null);
     this.score = 0;
     this.count = 0;
     this.dryDrops = 0;
     this.history = [];
+    this.moves = '';
+    this.hit = false;
     this.serial = this.board.length;
-    this.queue = opening(dictionary, this.draw, random);
+    this.queue = challenge ? Array.from({length:3},this.draw) : opening(dictionary, this.draw, random);
     this.scan();
     this.spawn();
   }
@@ -195,7 +205,7 @@ export class Run {
     if (this.full) return;
     let faces = this.queue.shift();
     this.queue.push(this.draw());
-    if (this.dryDrops >= (this.level < 4 ? 3 : 5)) {
+    if (!this.challenge && this.dryDrops >= (this.level < 4 ? 3 : 5)) {
       faces = rescueFace(this.board, this.dictionary, faces, this.random);
       this.dryDrops = 0;
     }
@@ -226,6 +236,7 @@ export class Run {
   lock() {
     const { id, x, letter } = this.active;
     const y = this.floor;
+    this.moves += String(x) + letter;
     this.board[index(x, y)] = { id, letter };
     this.active = null;
     this.scan();
@@ -262,13 +273,16 @@ export class Run {
     const { words, cells, points } = this.ready;
     this.board = collapse(this.board, cells);
     const bonus = this.board.some(Boolean) ? 0 : 5000;
-    const total = points * chain + bonus;
+    this.moves += '!';
+    const daily = !this.hit && words.find(w => w.text === this.target);
+    if (daily) this.hit = true;
+    const total = (points + (daily ? daily.points : 0)) * chain + bonus;
     this.score += total;
     this.count += words.length;
     this.history.unshift(
       ...words.map((w, i) => ({
         text: w.text,
-        points: w.points * chain,
+        points: w.points * chain * (w === daily ? 2 : 1),
         cross: w.cross,
         chain,
         // A crossing or multi-word clear still earns just one board bonus.
@@ -276,6 +290,6 @@ export class Run {
       })),
     );
     this.scan();
-    return { words, cells, chain, bonus, total };
+    return { words, cells, chain, bonus, total, daily: Boolean(daily) };
   }
 }

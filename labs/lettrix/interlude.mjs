@@ -48,8 +48,44 @@ function settle(letter, age, i) {
   };
 }
 
-export function pauseLetter(letter, i, age) {
-  const offset = i - 2.5;
+// A short hop and echo, plus an independent tap wave spreading from the touched glyph.
+export function animateTitle(pose, i, count, age, style, scene) {
+  const beat = Math.max(0, age - 380) / 700;
+  const cycle = Math.floor(beat);
+  const lead = Math.floor(Math.abs(Math.sin(cycle * 17.13 + scene.hopSeed)) * 997) % count;
+  const tilt = lead % 2 ? -1 : 1;
+  const phase = age * 0.0041 - i * 0.9;
+  const distance = (i - lead + count) % count;
+  const t = clamp((beat - cycle - distance * 0.12) / 0.56);
+  const jump = Math.sin(Math.PI * t) * (distance === 0 ? 1 : distance === 1 ? 0.55 : 0);
+  const stretch = 0.12 * jump * Math.cos(4 * Math.PI * (t - 0.5));
+  pose.y += 0.041 * Math.sin(phase) - 0.205 * jump;
+  pose.rz += 0.02 * Math.cos(phase) + tilt * 0.13 * jump;
+  pose.ry += 0.14 * jump * tilt;
+  pose.sx *= 1 - stretch;
+  pose.sy *= 1 + stretch;
+  if (!scene.tap) return;
+  const delay = Math.abs(i - Math.floor(scene.tap.x * count)) * 38;
+  const f = clamp((age - scene.tap.age - delay) / 590);
+  const ring = Math.sin(f * Math.PI * 6) * (1 - f) ** 2;
+  if (style === 'gloss') {
+    pose.sx *= 1 + ring * 0.32;
+    pose.sy *= 1 - ring * 0.29;
+    pose.rz += ring * 0.32;
+  } else if (style === 'relief') {
+    const lift = Math.sin(f * Math.PI);
+    pose.y -= lift * 0.28;
+    pose.ry += lift * 0.65;
+    pose.z += lift * 0.32;
+  } else {
+    pose.x += ring * 0.17;
+    pose.rz += ring * 0.23;
+    pose.sy *= 1 + Math.abs(ring) * 0.26;
+  }
+}
+
+export function pauseLetter(letter, i, age, count = 6) {
+  const offset = i - (count - 1) / 2;
   const time = age - i * 45;
   const drop = clamp(time / 220);
   const t = clamp((time - 220) / 320);
@@ -67,17 +103,16 @@ export function pauseLetter(letter, i, age) {
 }
 
 export function demoLetter(letter, i, age, lesson = 3) {
-  const t = (age % 3000) / 1000;
-  const p = clamp((t - 0.53) / 0.46);
+  const t = age / 1000;
+  const p = lesson === 0 ? 0 : clamp(t / 0.24);
   const ease = p * p * (3 - 2 * p);
-  const bounce = clamp((t - 0.99) / 0.42);
+  const bounce = clamp((t - 0.24) / 0.36);
   const hop = Math.sin(bounce * Math.PI) * (1 - bounce);
   const active = i === 2;
-  const pop = lesson === 3 ? clamp((t - 1.84 - i * 0.075) / 0.36) : 0;
-  if (pop >= 1) return null;
-  const slide = active && lesson === 0;
-  const flip = active && lesson === 1;
-  const drop = active && lesson >= 2;
+  const pop = lesson === 3 ? clamp((t - 0.62 - i * 0.06) / 0.36) : 0;
+  const slide = active && lesson <= 1;
+  const flip = active && lesson === 2;
+  const drop = active && lesson === 3;
   const pulse = Math.sin(pop * Math.PI);
   const squash = drop ? 0.17 * Math.sin(bounce * 4 * Math.PI) * (1 - bounce) : 0;
   return {
@@ -85,13 +120,13 @@ export function demoLetter(letter, i, age, lesson = 3) {
     letter: slide || (flip && p < 0.5) ? 'X' : letter.letter,
     x: (slide ? ease : i - 1) - 0.5,
     y: (active ? -0.72 : 0.72) + (drop ? 1.44 * p * p - 0.34 * hop : 0) - 0.32 * pulse - 0.5,
-    scale: Math.min(1, t * 4, (3 - t) * 4) * (1 + 0.21 * pulse - pop * pop),
+    scale: 1 + 0.24 * pulse - 0.46 * pulse ** 4,
     sx: 1 + squash,
     sy: 1 - squash,
-    rx: -pop * 1.6,
+    rx: -pulse * 0.4,
     ry: flip ? (ease - (p < 0.5 ? 0 : 1)) * Math.PI : 0,
     rz: active ? -0.16 * Math.sin(Math.PI * p) : 0,
-    kind: active || (lesson === 3 && t >= 1) ? 2 : 0,
+    kind: active || (lesson === 3 && t >= 0.24) ? 2 : 0,
   };
 }
 
@@ -100,12 +135,15 @@ export function demoLetter(letter, i, age, lesson = 3) {
 export class Interlude {
   constructor(renderer, canvas) {
     this.renderer = renderer;
+    this.hopSeed = Math.random() * 100;
     this.canvas = canvas;
     this.observer = new ResizeObserver(() => this.resize());
   }
   mount(host, style, text, demo = false) {
     const { letters, view } = typeset(this.renderer.glyphs, style, text);
-    this.paused = text === 'PAUSED';
+    this.tap = null;
+    this.style = style;
+    this.paused = text === 'PAUSED' || text === 'SETTINGS';
     if (this.paused) {
       view.top = -0.85;
       view.height = 2.7;
@@ -139,9 +177,13 @@ export class Interlude {
   draw(t, reduced) {
     if (!this.view || !this.dirty) return;
     const age = Math.max(0, t - this.start);
-    this.dirty = !reduced && (this.demo || age < 600 + this.letters.length * 44);
+    this.dirty = !reduced && (this.paused || (this.demo ? age < 1200 : age < 600 + this.letters.length * 44));
     const sprites = this.letters.map((s, i) => {
-      if (this.paused) return pauseLetter(s, i, reduced ? 1000 : age);
+      if (this.paused) {
+        const pose = pauseLetter(s, i, reduced ? 1000 : age, this.letters.length);
+        if (!reduced) animateTitle(pose, i, this.letters.length, age, this.style, this);
+        return pose;
+      }
       if (this.demo) return demoLetter(s, i, reduced ? 1500 : age, this.lesson);
       if (reduced) return s;
       return this.dirty ? settle(s, age - 44 * i, i) : s;

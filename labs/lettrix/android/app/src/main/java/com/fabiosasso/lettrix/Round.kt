@@ -21,7 +21,17 @@ class Match(val words: List<Reading>) {
     val points = words.sumOf { it.points }
 }
 
-class Round(private val lexicon: Lexicon, private val rng: Random = Random.Default) {
+class DailyDeck(private val start: List<String>, private val deck: List<String>, val day: Long) {
+    fun hand(turn: Int): MutableList<Char> {
+        val faces = start.getOrNull(turn) ?: deck[((day * 37 + turn - start.size) % deck.size).toInt()]
+        return faces.toMutableList()
+    }
+}
+
+class Round(private val lexicon: Lexicon, private val rng: Random = Random.Default,
+            private val dailyDeck: DailyDeck? = null) {
+    val challenge = dailyDeck != null
+    private var turn = 0
     companion object {
         private const val VOWELS = "AAAEEEEEIIIOOOUU"
         private const val CONSONANTS = "BBCCDDFGGHHJKLLLMMNNNNPQRRRRSSSSTTTTTVWWXYYZ"
@@ -38,13 +48,19 @@ class Round(private val lexicon: Lexicon, private val rng: Random = Random.Defau
     private var dry = 0
     val level get() = min(12, 1 + found.size / 5)
     val full get() = (0..5).any { board[it] != null }
+    val roundID = java.util.UUID.randomUUID().toString()
+    val day = dailyDeck?.day ?: System.currentTimeMillis() / 86400000L
+    var target = ""
+    var hit = false
+    val moves = StringBuilder()
     var score = 0
     var ready = Match(emptyList())
     var active: Piece? = null
-    val queue = opening()
+    val queue = if (challenge) MutableList(3) { deal() } else opening()
     init { spawn() }
 
     private fun deal(): MutableList<Char> {
+        dailyDeck?.let { return it.hand(turn++) }
         if (bag.isEmpty()) {
             bag.addAll(("AAABCDEEEEFGHIIIJKLLMNNNOOOPRRRSSSTTTTUUW" + "QXVYZ".random(rng)).toList())
             bag.shuffle(rng)
@@ -81,7 +97,7 @@ class Round(private val lexicon: Lexicon, private val rng: Random = Random.Defau
         if (full) return
         val faces = queue.removeAt(0)
         queue.add(deal())
-        if (dry >= (if (level < 4) 3 else 5)) {
+        if (!challenge && dry >= (if (level < 4) 3 else 5)) {
             rescue(faces)?.let { faces[3] = it }
             dry = 0
         }
@@ -108,6 +124,7 @@ class Round(private val lexicon: Lexicon, private val rng: Random = Random.Defau
 
     fun lock() {
         val piece = active ?: return
+        moves.append(piece.column).append(piece.letter)
         board[floor(piece.column) * 6 + piece.column] = Tile(piece.letter, piece.id)
         active = null
         ready = scan(board)
@@ -162,7 +179,10 @@ class Round(private val lexicon: Lexicon, private val rng: Random = Random.Defau
                 }
             }
         }
-        val earned = ready.points * chain + if (board.all { it == null }) 5000 else 0
+        moves.append('!')
+        val extra = if (hit) 0 else ready.words.firstOrNull { it.text == target }?.points ?: 0
+        if (extra > 0) hit = true
+        val earned = (ready.points + extra) * chain + if (board.all { it == null }) 5000 else 0
         score += earned
         found += ready.words.map { it.text }
         ready = scan(board)

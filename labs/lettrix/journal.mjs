@@ -56,10 +56,51 @@ export class WordBook {
     lookup.type = 'search';
     lookup.autocomplete = 'off';
     lookup.spellcheck = false;
-    const credit = element('a', 'Sources and licenses', 'credit');
-    credit.href = './assets/dictionary-credits.txt';
-    credit.target = '_blank';
-    credit.rel = 'noopener';
+    const credit = element('button', 'Sources and licenses', 'credit');
+    this.backToWords = null;
+    credit.onclick = () => {
+      const heading = document.querySelector('#heading');
+      const saved = [...container.childNodes];
+      const scroll = list.scrollTop;
+      const sources = element('div', '', 'sources');
+      heading.textContent = 'Sources';
+      sources.append(element('p', 'Dropcase shows one meaning per spelling. Explore the dictionaries and licenses behind the game.'));
+      for (const [title, subtitle, file] of [
+        ['Definitions', 'English Wiktionary · Kaikki.org', 'dictionary-credits'],
+        ['WordNet 3.1', 'Princeton University', 'wordnet-LICENSE'],
+        ['Word list', 'Sindre Sorhus · MIT license', 'words-LICENSE'],
+      ]) {
+        const details = element('details');
+        const summary = element('summary', title);
+        summary.append(element('small', subtitle));
+        const text = element('p');
+        details.append(summary, text);
+        details.ontoggle = async () => {
+          if (!details.open || text.textContent) return;
+          const url = './assets/' + file + '.txt';
+          try {
+            const response = await fetch(url);
+            if (!response.ok) throw Error();
+            text.textContent = await response.text();
+          } catch {
+            const link = element('a', 'Open the original text');
+            link.href = url;
+            text.append(link);
+          }
+        };
+        sources.append(details);
+      }
+      container.replaceChildren(sources);
+      heading.focus();
+      this.backToWords = () => {
+        this.backToWords = null;
+        heading.textContent = 'Words';
+        container.replaceChildren(...saved);
+        list.scrollTop = scroll;
+        credit.focus({ preventScroll: true });
+        return true;
+      };
+    };
     const status = element('div', null, 'book-status');
     status.setAttribute('role', 'status');
     tabs.append(current, collection, search);

@@ -1,5 +1,5 @@
 import { Wobble } from './wobble.mjs';
-import { Interlude } from './interlude.mjs';
+import { Interlude, animateTitle } from './interlude.mjs';
 import { posters, splashView } from './posters.mjs';
 import { column, row, WIDTH, HEIGHT, index } from './rules.mjs';
 import { clamp, ease, flight, fallingY, rebound, contacts, collapseFlights, popOrder } from './physics.mjs';
@@ -11,6 +11,7 @@ const handed = (id) => (Math.sin(id * 73.39) < 0 ? -1 : 1);
 export class Motion {
   constructor(renderer, well, sound, readouts) {
     this.wobble = new Wobble();
+    this.hopSeed = Math.random() * 100;
     this.readouts = readouts;
     this.renderer = renderer;
     this.well = well;
@@ -60,6 +61,7 @@ export class Motion {
 
   setPoster(style, t, animate) {
     this.style = style;
+    this.tap = null;
     this.title = this.renderer.setPoster(style);
     // Capture once per style so a distant header never expands the game camera.
     const logo = document.querySelector('.brand');
@@ -75,6 +77,7 @@ export class Motion {
 
   reset(t, splash) {
     this.splash = splash;
+    this.tap = null;
     this.readouts.reset();
     this.resize();
     this.states.clear();
@@ -127,13 +130,20 @@ export class Motion {
     return end - t + (this.flights.size ? 180 : 150);
   }
 
+  tapTitle(x, t) {
+    const scene = this.interlude.paused && this.interlude.view ? this.interlude : this;
+    const age = scene === this ? t - Math.max(this.start, this.change) : performance.now() - scene.start;
+    scene.tap = { x: clamp(x), age };
+    scene.dirty = true;
+  }
+
   drawSplash(t) {
     const age = t - Math.max(this.start, this.change);
+    if (!reduced.matches) this.dirty = true;
     const wordmark = this.title.map((s, i) => {
       const f = reduced.matches ? 1 : clamp((age - 28 * i) / 420);
-      if (f < 1) this.dirty = true;
       const lift = Math.sin(f * pi) * (1 - f);
-      return {
+      const pose = {
         ...s,
         y: s.y - 0.34 * (1 - ease(f)) + 0.052 * Math.sin(f * 2 * pi) * (1 - f),
         rx: lift * 0.55,
@@ -141,6 +151,8 @@ export class Motion {
         scale: 0.78 + 0.22 * ease(f),
         z: lift * 0.23,
       };
+      if (!reduced.matches) animateTitle(pose, i, this.title.length, age, this.style, this);
+      return pose;
     });
     wordmark.forEach((s, i) => this.wobble.apply(s, i));
     this.renderer.draw(wordmark);

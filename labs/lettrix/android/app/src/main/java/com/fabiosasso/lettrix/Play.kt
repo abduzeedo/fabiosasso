@@ -45,6 +45,10 @@ class Play(val run: Round, val reduced: Boolean = false, val cue: (Cue) -> Unit 
     var time = 0f
     var direction = 1
     var award: Award? = null
+    var daily = false
+    private var hintUntil = 6f
+    val showingHint get() = run.challenge && !run.hit && time < hintUntil
+    fun revealHint() { hintUntil = time + 6f }
     var receipt = ""
     private var noteStart = 0f
     private var cleared = emptyList<String>()
@@ -235,8 +239,10 @@ class Play(val run: Round, val reduced: Boolean = false, val cue: (Cue) -> Unit 
         val x = cells.sumOf { it % 6 }.toFloat() / cells.size + .5f
         val y = cells.sumOf { it / 6 }.toFloat() / cells.size + .5f
         cleared = run.ready.words.map { it.text }
+        hintUntil = 0f
         noteStart = time
         receipt = cleared.joinToString(" + ")
+        daily = !run.hit && run.target in cleared
         earned = run.clear(chain)
         previewKey = -1
         if (reduced) { score = run.score; cue(Cue.SCORE) }
@@ -400,4 +406,11 @@ class Play(val run: Round, val reduced: Boolean = false, val cue: (Cue) -> Unit 
         }
         return out
     }
+}
+
+fun gestureInput(dx: Float, dy: Float, travel: Float): Input? = when {
+    dy >= 22 && dy >= kotlin.math.abs(dx)*.9f -> Input.DROP
+    kotlin.math.abs(dx) >= 18 && kotlin.math.abs(dx) > kotlin.math.abs(dy) -> if (dx < 0) Input.LEFT else Input.RIGHT
+    travel < 10 -> Input.FLIP
+    else -> null
 }

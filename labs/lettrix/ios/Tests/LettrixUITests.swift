@@ -2,8 +2,99 @@ import XCTest
 
 final class LettrixUITests: XCTestCase {
     @MainActor
+    func testFirstDailyTutorial() {
+        let app = XCUIApplication()
+        app.launchArguments += ["-didPractice", "NO"]
+        app.launch()
+        XCTAssertTrue(app.buttons["daily-challenge"].waitForExistence(timeout: 15))
+        app.buttons["daily-challenge"].tap()
+        XCTAssertTrue(app.buttons["Skip"].waitForExistence(timeout: 4))
+        attachScreen("First practice")
+        app.buttons["Skip"].tap()
+        XCTAssertTrue(app.staticTexts["daily-clue"].waitForExistence(timeout: 4))
+    }
+
+    @MainActor
+    func testDailyRetry() {
+        let app = XCUIApplication()
+        app.launchArguments += ["-didPractice", "YES"]
+        app.launch()
+        let daily = app.buttons["daily-challenge"]
+        XCTAssertTrue(daily.waitForExistence(timeout: 15))
+        daily.tap()
+        let field = app.descendants(matching: .any)["playing-field"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        let first = field.label
+        let clue = app.staticTexts["daily-clue"]
+        XCTAssertTrue(clue.label.contains("letters"))
+        let hint = clue.label
+        XCTAssertGreaterThan(clue.frame.midY, field.frame.maxY)
+        let bulb = app.buttons["daily-hint"]
+        XCTAssertTrue(bulb.waitForExistence(timeout: 10))
+        XCTAssertFalse(clue.exists)
+        bulb.tap()
+        XCTAssertTrue(clue.waitForExistence(timeout: 2))
+        XCTAssertEqual(clue.label, hint)
+        drop(field)
+        app.buttons["Pause"].tap()
+        let resume = app.buttons["Resume"].frame
+        let restart = app.buttons["Start over"].frame
+        XCTAssertGreaterThan(resume.minY, app.buttons["Words"].frame.maxY)
+        XCTAssertEqual(resume.minX, app.buttons["How to play"].frame.minX, accuracy: 1)
+        XCTAssertEqual(restart.maxX, app.buttons["Info"].frame.maxX, accuracy: 1)
+        XCTAssertEqual(resume.midY, restart.midY, accuracy: 1)
+        attachScreen("Pause actions")
+        app.buttons["Start over"].tap()
+        wait(field, NSPredicate(format: "label == %@", first))
+        XCTAssertEqual(clue.label, hint)
+    }
+
+    @MainActor
+    func testHomeSettings() {
+        let app = XCUIApplication()
+        app.launchArguments += ["-didPractice", "YES"]
+        app.launch()
+        let settings = app.buttons["Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 15))
+        settings.tap()
+        XCTAssertTrue(app.switches["Sound"].exists)
+        XCTAssertTrue(app.switches["Haptics"].exists)
+        XCTAssertFalse(app.buttons["Resume"].exists)
+        let width = app.buttons["Words"].frame.width
+        XCTAssertEqual(app.buttons["How to play"].frame.width, width, accuracy: 1)
+        XCTAssertEqual(app.buttons["Info"].frame.width, width, accuracy: 1)
+        XCTAssertGreaterThan(app.buttons["Done"].frame.minY, app.buttons["Words"].frame.maxY)
+        XCTAssertEqual(app.buttons["Done"].frame.minX, app.buttons["How to play"].frame.minX, accuracy: 1)
+        XCTAssertEqual(app.buttons["Done"].frame.maxX, app.buttons["Info"].frame.maxX, accuracy: 1)
+        attachScreen("Home settings")
+        for name in ["Words", "How to play", "Info"] {
+            app.buttons[name].tap()
+            app.buttons["Back"].tap()
+        }
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 4))
+        attachScreen("Home menu")
+    }
+
+    @MainActor
+    func testRankings() {
+        let app = XCUIApplication()
+        app.launchArguments += ["-didPractice", "YES"]
+        app.launch()
+        let link = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Rankings'")).firstMatch
+        XCTAssertTrue(link.waitForExistence(timeout: 15))
+        link.tap()
+        XCTAssertTrue(app.buttons["Game Center"].exists)
+        app.buttons["Today"].tap()
+        attachScreen("Daily rankings")
+        app.buttons["Back"].tap()
+        XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 4))
+    }
+
+    @MainActor
     func testPosters() {
         let app = XCUIApplication()
+        app.launchArguments += ["-didPractice", "YES"]
         app.launch()
         let relief = app.buttons["Relief poster"]
         let punch = app.buttons["Punch poster"]
@@ -42,10 +133,15 @@ final class LettrixUITests: XCTestCase {
         app.buttons["Back"].tap()
         app.buttons["How to play"].tap()
         attachScreen("Help move")
-        for tab in ["Flip", "Drop", "Clear"] {
-            app.buttons[tab].tap()
-            XCTAssertTrue(app.buttons[tab].isSelected)
-        }
+        let practice = app.descendants(matching: .any)["practice-board"].firstMatch
+        practice.tap()
+        XCTAssertTrue(app.buttons["Move"].isSelected)
+        practice.swipeRight()
+        XCTAssertTrue(app.buttons["Flip"].isSelected)
+        practice.tap()
+        XCTAssertTrue(app.buttons["Drop"].isSelected)
+        practice.swipeDown()
+        XCTAssertTrue(app.buttons["Clear"].isSelected)
         attachScreen("Help clear")
         app.buttons["Got it"].tap()
         app.buttons["Info"].tap()
@@ -79,6 +175,7 @@ final class LettrixUITests: XCTestCase {
     @MainActor
     func testFirstWordAndRestart() throws {
         let app = XCUIApplication()
+        app.launchArguments += ["-didPractice", "YES"]
         app.launchArguments.append("-traceFrames")
         app.launch()
         let play = app.buttons["Play"]
@@ -121,6 +218,10 @@ final class LettrixUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts[firstWord].waitForExistence(timeout: 2))
         attachScreen("Words this round")
         app.buttons["Collection"].tap()
+        // The sorted collection is lazy and can extend beyond the viewport.
+        let saved = app.textFields["Search saved words"]
+        saved.tap()
+        saved.typeText(firstWord)
         XCTAssertTrue(app.staticTexts[firstWord].waitForExistence(timeout: 2))
         app.buttons["Back"].tap()
         app.buttons["Resume"].tap()
@@ -135,6 +236,7 @@ final class LettrixUITests: XCTestCase {
     @MainActor
     func testPlayfieldGestures() {
         let app = XCUIApplication()
+        app.launchArguments += ["-didPractice", "YES"]
         app.launch()
         let play = app.buttons["Play"]
         XCTAssertTrue(play.waitForExistence(timeout: 15))
@@ -162,6 +264,7 @@ final class LettrixUITests: XCTestCase {
     @MainActor
     func testGameOverAndPlayAgain() {
         let app = XCUIApplication()
+        app.launchArguments += ["-didPractice", "YES"]
         app.launch()
         let play = app.buttons["Play"]
         XCTAssertTrue(play.waitForExistence(timeout: 15))
@@ -175,6 +278,10 @@ final class LettrixUITests: XCTestCase {
         }
         XCTAssertTrue(again.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(app.staticTexts["Game over"].exists)
+        let words = app.buttons["Words"].frame
+        XCTAssertGreaterThan(words.minY, app.frame.height * 0.8)
+        XCTAssertEqual(words.midY, app.buttons["Rankings"].exists ? app.buttons["Rankings"].frame.midY : app.buttons["Post score"].frame.midY, accuracy: 1)
+        XCTAssertGreaterThan(words.minY, app.buttons["Daily Challenge"].frame.maxY)
         attachScreen("Gloss game over")
         again.tap()
         wait(app.staticTexts["game-score"], NSPredicate(format: "label == %@", "Score 0"))

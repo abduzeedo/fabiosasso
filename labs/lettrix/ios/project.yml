@@ -13,11 +13,25 @@ targets:
       - Sources
       - path: Resources
         buildPhase: resources
+      - path: ../assets/ranking.json
+        buildPhase: resources
       - path: ../assets/guide.json
         buildPhase: resources
       - path: ../assets/cues
         buildPhase: resources
       - path: ../assets/relief-grid.png
+        buildPhase: resources
+      - path: ../assets/menu-star.png
+        buildPhase: resources
+      - path: ../assets/menu-gear.png
+        buildPhase: resources
+      - path: ../assets/menu-cup.png
+        buildPhase: resources
+      - path: ../assets/menu-help.png
+        buildPhase: resources
+      - path: ../assets/menu-book.png
+        buildPhase: resources
+      - path: ../assets/menu-info.png
         buildPhase: resources
       - path: ../assets/plastic.png
         buildPhase: resources
@@ -28,10 +42,11 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.fabiosasso.lettrix
+        CODE_SIGN_ENTITLEMENTS: Lettrix.entitlements
         TARGETED_DEVICE_FAMILY: 1
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_NSMotionUsageDescription: Tilt or shake your phone to make the letters wobble.
-        INFOPLIST_KEY_CFBundleDisplayName: Lettrix
+        INFOPLIST_KEY_CFBundleDisplayName: Dropcase
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         CURRENT_PROJECT_VERSION: 1

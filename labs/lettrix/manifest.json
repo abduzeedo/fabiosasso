@@ -1,6 +1,6 @@
 {
-  "name": "Lettrix",
-  "short_name": "Lettrix",
+  "name": "Dropcase",
+  "short_name": "Dropcase",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

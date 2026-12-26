@@ -4,7 +4,10 @@ android {
     namespace = "com.fabiosasso.lettrix"
     compileSdk = 36
     ndkVersion = "27.2.12479018"
+    buildFeatures { resValues = true }
     defaultConfig {
+        resValue("string","games_project_id",providers.gradleProperty("lettrixGamesId").getOrElse("0"))
+        resValue("string","games_web_client",providers.gradleProperty("lettrixWebClient").getOrElse("unconfigured"))
         applicationId = namespace
         minSdk = 30
         targetSdk = 36
@@ -16,12 +19,13 @@ android {
     androidResources { noCompress += "wav" }
 }
 
-dependencies { testImplementation("junit:junit:4.13.2") }
+dependencies { implementation("com.google.android.gms:play-services-games-v2:21.0.0")
+    testImplementation("junit:junit:4.13.2") }
 
 val bundleGame = tasks.register<Sync>("bundleGame") {
     from("../../ios/Resources")
     from("../../assets") {
-        include("guide.json", "cues/*.wav", "wordnet-LICENSE.txt", "glossary.gz", "plastic.png", "relief-grid.png")
+        include("menu-*.png", "ranking.json", "guide.json", "cues/*.wav", "wordnet-LICENSE.txt", "glossary.gz", "plastic.png", "relief-grid.png")
     }
     from("../../vendor") { include("three-LICENSE.txt") }
     into(layout.buildDirectory.dir("generated/game"))

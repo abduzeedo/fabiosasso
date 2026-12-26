@@ -19,8 +19,9 @@ for (const style of Object.keys(posters)) {
   test(style + ' has a full playable alphabet and a separate splash wordmark', () => {
     const glyphs = glyphsFor(outlines[style], style);
     const title = headline(glyphs, style);
-    assert.equal(title.map((s) => s.letter).join(''), 'LETTRIX');
+    assert.equal(title.map((s) => s.letter).join(''), 'DROPCASE');
     for (const sprite of title) {
+      assert.ok(Number.isFinite(sprite.rz));
       const half = (glyphs[sprite.letter].width * sprite.sx) / 2;
       assert.ok(sprite.x + 0.5 - half >= splashView.left);
       assert.ok(sprite.x + 0.5 + half <= splashView.left + splashView.width);
@@ -65,7 +66,7 @@ for (const style of Object.keys(posters)) {
     assert.ok(demoLetter(letters[2], 2, 0).y < letters[2].y);
     letters.forEach((s, i) => {
       assert.equal(demoLetter(s, i, 1200).kind, 2);
-      assert.equal(demoLetter(s, i, 2900), null);
+      assert.equal(demoLetter(s, i, 2900).letter, s.letter);
     });
   });
 }
@@ -90,14 +91,15 @@ test('lesson poses slide, flip, land, and clear without changing the source glyp
   const glyph = { letter: 'T' };
   const pose = (lesson, ms) => demoLetter(glyph, 2, ms, lesson);
   assert.equal(pose(0, 300).letter, 'X');
-  assert.equal(pose(0, 1200).x - pose(0, 300).x, 1);
-  assert.equal(pose(1, 300).letter, 'X');
-  assert.equal(pose(1, 1200).letter, 'T');
-  assert.ok(Math.abs(pose(1, 730).ry) > 1);
-  assert.equal(pose(2, 300).x, pose(2, 1200).x);
-  assert.ok(pose(2, 300).y < pose(2, 1200).y);
-  assert.ok(pose(2, 1030).sx > 1);
-  assert.equal(pose(3, 2500), null);
-  assert.deepEqual(pose(3, 3300), pose(3, 300));
+  assert.deepEqual(pose(0, 300), pose(0, 12000));
+  assert.equal(pose(1, 1200).x - pose(0, 300).x, 1);
+  assert.equal(pose(1, 12000).letter, 'X');
+  assert.equal(pose(2, 0).letter, 'X');
+  assert.equal(pose(2, 1200).letter, 'T');
+  assert.ok(Math.abs(pose(2, 120).ry) > 1);
+  assert.equal(pose(2, 1200).x, pose(3, 1200).x);
+  assert.ok(pose(2, 12000).y < pose(3, 1200).y);
+  assert.ok(pose(3, 280).sx > 1);
+  assert.deepEqual(pose(3, 1200), pose(3, 12300));
   assert.deepEqual(glyph, { letter: 'T' });
 });

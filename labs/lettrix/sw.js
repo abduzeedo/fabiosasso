@@ -1,4 +1,4 @@
-const CACHE = 'lettrix-posters-22';
+const CACHE = 'dropcase-posters-37';
 const files = [
   './',
   './index.html',
@@ -6,6 +6,14 @@ const files = [
   './icon.svg',
   './manifest.json',
   './game.mjs',
+  './rankings.mjs',
+  './assets/ranking.json',
+  './assets/menu-star.png',
+  './assets/menu-cup.png',
+  './assets/menu-help.png',
+  './assets/menu-book.png',
+  './assets/menu-info.png',
+  './assets/menu-gear.png',
   './gestures.mjs',
   './motion.mjs',
   './wobble.mjs',
@@ -61,6 +69,7 @@ self.addEventListener('activate', (event) => {
               (name) =>
                 (name.startsWith('lettrix-type-case-') ||
                   name.startsWith('lettrix-posters-') ||
+                  name.startsWith('dropcase-posters-') ||
                   name === 'letris-v2') &&
                 name !== CACHE,
             )
