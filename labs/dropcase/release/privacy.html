@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Dropcase privacy policy and score deletion · Steale LLC</title>
+  <meta name="description" content="How Steale LLC handles Dropcase gameplay, optional global rankings, online score deletion and privacy requests.">
+  <style>
+    :root { color-scheme:light dark; --paper:#f6f1e7; --ink:#201d1b; --accent:#a43313; --rule:#c4bdb1 }
+    @media(prefers-color-scheme:dark){ :root { --paper:#191818; --ink:#f6f1e7; --accent:#ff997a; --rule:#625955 } }
+    * { box-sizing:border-box }
+    body { margin:auto; max-width:44rem; padding:2rem clamp(1rem,5vw,2.5rem) 4rem; background:var(--paper); color:var(--ink); font:1.07rem/1.6 system-ui,sans-serif; overflow-wrap:anywhere }
+    h1,h2,.brand { line-height:1.1; letter-spacing:-.03em; text-wrap:balance }
+    .brand { font-size:1.4rem; font-weight:900 }
+    .brand::after { content:"."; color:var(--accent) }
+    h1 { margin:.9em 0 .3em; font-size:clamp(2.4rem,8vw,4.4rem) }
+    h2 { font-size:1.6rem; margin:1.8em 0 .5em }
+    p { margin:.75em 0 }
+    nav { display:flex; flex-wrap:wrap; gap:.6rem 1.3rem; margin-top:1.3rem; border-block:1px solid var(--rule); padding-block:.9rem }
+    a { color:var(--accent); font-weight:620; text-underline-offset:.17em }
+    a:focus-visible { outline:3px solid currentColor; outline-offset:4px }
+    li { margin:.4em 0 }
+    section { scroll-margin-top:1rem }
+    footer { margin-top:2.5rem; padding-top:1rem; border-top:1px solid var(--rule) }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">Dropcase</div>
+    <h1>Privacy policy</h1>
+    <small>Last updated <time datetime="2026-12-28">December 28, 2026</time></small>
+    <p><a href="https://steale.co/">Steale LLC</a> operates Dropcase. You can play rounds, solve the Daily Challenge and look up words without posting a score. Online rankings are optional.</p>
+    <nav aria-label="Privacy shortcuts">
+      <a href="#rankings">Public rankings</a>
+      <a href="#delete">Delete scores</a>
+      <a href="#contact">Contact us</a>
+    </nav>
+  </header>
+  <main>
+    <section>
+      <h2>What stays on your device</h2>
+      <p>Dropcase stores settings, tutorial progress, your best score, your word collection and ranking preferences on your device or in your browser. Your device’s backup settings may affect these copies. On supported devices, the game uses motion readings to animate letters. It does not send those readings to the rankings service.</p>
+    </section>
+    <section>
+      <h2>Cloud saves</h2>
+      <p>In versions with Cloud Saves enabled, signing in to Game Center or Google Play Games can sync your personal best, word collection and tutorial completion through iCloud or Play Games Saved Games. Progress is merged when you use the same platform account on another device. On Apple devices, use the same iCloud account as well.</p>
+      <p>Cloud saves and public rankings are separate. Delete scores removes your public ranking records. To stop syncing, use guest mode. Cloud progress is stored with the platform provider and managed through your iCloud or Play Games settings.</p>
+    </section>
+    <section id="rankings">
+      <h2>What people can see</h2>
+      <p>When you post a score, other players can see your <strong>rank, generated alias and score</strong>. Dropcase creates the alias from a hashed player identifier. The same alias can recur across scores, and different players can share an alias. You don’t enter a public name or message.</p>
+      <h2>How rankings work</h2>
+      <p>When you open Rankings, the game sends your selected board and an identifier to retrieve standings and your position. In guest mode, the game generates a random guest identifier. The identifier is stored on your device or in your browser. Keep it private. For guests, it serves as proof of access to that ranking identity.</p>
+      <p>Where available, you can use Game Center or Google Play Games instead. To verify the selected identity, our service checks signed information from Apple or exchanges a temporary Google authorization code for a player identifier. We use a hash of the selected identifier to connect scores to that player. Guest, Apple and Google histories are separate.</p>
+      <p>When you choose to post, the game sends your moves, round identifier, score, date and game mode. We replay the moves to validate the score. The score database keeps the hashed player identifier, alias, round identifier, score, word count, game date, mode, mystery bonus status and time of posting. It does not store a copy of your moves in the score record.</p>
+    </section>
+    <section>
+      <h2>Who handles the data</h2>
+      <p>We use Supabase to host the rankings database in the US West region. If you use Rankings outside the United States, your information may be processed there. Online requests also involve connection information such as IP addresses and request times, which service providers may log for security and troubleshooting.</p>
+      <p>Apple and Google handle purchases through their stores. Their game services may process account and device information according to your settings, including when a service starts automatically. See <a href="https://www.apple.com/legal/privacy/data/en/game-center/">Game Center and privacy</a> and <a href="https://policies.google.com/privacy">Google’s privacy policy</a>.</p>
+    </section>
+    <section id="delete">
+      <h2>How to delete your scores</h2>
+      <p>We keep posted ranking records until you request deletion. To remove all your scores for one identity, including Daily Challenge results, follow these steps.</p>
+      <ol>
+        <li>Open <strong>Rankings</strong> from the Dropcase home screen.</li>
+        <li>Select the identity you used to post. For guest scores, use the original installation or browser profile.</li>
+        <li>Choose <strong>Delete scores</strong> and confirm. This cannot be undone.</li>
+      </ol>
+      <p>Deletion applies to the current ranking identity. Repeat for each identity you used. It does not erase your local word collection, your device’s best score, your store purchase or your Apple or Google account. If you post again, the same identity may receive the same alias.</p>
+      <p>Clearing app or browser data can remove your local progress and access to guest scores. It does not delete posted records. Other players may have saved copies of previously visible results.</p>
+      <p><strong>Can’t use the game?</strong> <a href="mailto:hello@steale.co?subject=Dropcase%20score%20deletion">Request deletion by email</a> at hello@steale.co. Include your platform, the sign-in method you used and your generated alias if known. We may ask for additional information to verify ownership before deleting scores. Never send passwords, sign-in codes or guest identifiers.</p>
+    </section>
+    <section id="contact">
+      <h2>Your privacy choices</h2>
+      <p>Depending on where you live, you may have rights to obtain a copy of your information, correct it, request deletion or transfer, restrict or object to processing, withdraw consent where applicable, or complain to a privacy regulator.</p>
+      <p>Email <a href="mailto:hello@steale.co">hello@steale.co</a> to exercise these rights, ask about a child’s data or report a privacy concern. Steale LLC uses your email address and the information you provide to verify and respond to your request.</p>
+    </section>
+  </main>
+  <footer>Dropcase · <a href="https://steale.co/">Steale LLC</a> · <a href="mailto:hello@steale.co">hello@steale.co</a></footer>
+</body>
+</html>

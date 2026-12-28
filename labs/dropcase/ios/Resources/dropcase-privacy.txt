@@ -1,0 +1,55 @@
+Privacy policy
+
+Last updated December 28, 2026
+
+Steale LLC (https://steale.co/) operates Dropcase. You can play rounds, solve the Daily Challenge and look up words without posting a score. Online rankings are optional.
+
+What stays on your device
+
+Dropcase stores settings, tutorial progress, your best score, your word collection and ranking preferences on your device or in your browser. Your device’s backup settings may affect these copies. On supported devices, the game uses motion readings to animate letters. It does not send those readings to the rankings service.
+
+Cloud saves
+
+In versions with Cloud Saves enabled, signing in to Game Center or Google Play Games can sync your personal best, word collection and tutorial completion through iCloud or Play Games Saved Games. Progress is merged when you use the same platform account on another device. On Apple devices, use the same iCloud account as well.
+
+Cloud saves and public rankings are separate. Delete scores removes your public ranking records. To stop syncing, use guest mode. Cloud progress is stored with the platform provider and managed through your iCloud or Play Games settings.
+
+What people can see
+
+When you post a score, other players can see your rank, generated alias and score. Dropcase creates the alias from a hashed player identifier. The same alias can recur across scores, and different players can share an alias. You don’t enter a public name or message.
+
+How rankings work
+
+When you open Rankings, the game sends your selected board and an identifier to retrieve standings and your position. In guest mode, the game generates a random guest identifier. The identifier is stored on your device or in your browser. Keep it private. For guests, it serves as proof of access to that ranking identity.
+
+Where available, you can use Game Center or Google Play Games instead. To verify the selected identity, our service checks signed information from Apple or exchanges a temporary Google authorization code for a player identifier. We use a hash of the selected identifier to connect scores to that player. Guest, Apple and Google histories are separate.
+
+When you choose to post, the game sends your moves, round identifier, score, date and game mode. We replay the moves to validate the score. The score database keeps the hashed player identifier, alias, round identifier, score, word count, game date, mode, mystery bonus status and time of posting. It does not store a copy of your moves in the score record.
+
+Who handles the data
+
+We use Supabase to host the rankings database in the US West region. If you use Rankings outside the United States, your information may be processed there. Online requests also involve connection information such as IP addresses and request times, which service providers may log for security and troubleshooting.
+
+Apple and Google handle purchases through their stores. Their game services may process account and device information according to your settings, including when a service starts automatically. See Game Center and privacy (https://www.apple.com/legal/privacy/data/en/game-center/) and Google’s privacy policy (https://policies.google.com/privacy).
+
+How to delete your scores
+
+We keep posted ranking records until you request deletion. To remove all your scores for one identity, including Daily Challenge results, follow these steps.
+
+• Open Rankings from the Dropcase home screen.
+
+• Select the identity you used to post. For guest scores, use the original installation or browser profile.
+
+• Choose Delete scores and confirm. This cannot be undone.
+
+Deletion applies to the current ranking identity. Repeat for each identity you used. It does not erase your local word collection, your device’s best score, your store purchase or your Apple or Google account. If you post again, the same identity may receive the same alias.
+
+Clearing app or browser data can remove your local progress and access to guest scores. It does not delete posted records. Other players may have saved copies of previously visible results.
+
+Can’t use the game? Request deletion by email at hello@steale.co. Include your platform, the sign-in method you used and your generated alias if known. We may ask for additional information to verify ownership before deleting scores. Never send passwords, sign-in codes or guest identifiers.
+
+Your privacy choices
+
+Depending on where you live, you may have rights to obtain a copy of your information, correct it, request deletion or transfer, restrict or object to processing, withdraw consent where applicable, or complain to a privacy regulator.
+
+Email hello@steale.co to exercise these rights, ask about a child’s data or report a privacy concern. Steale LLC uses your email address and the information you provide to verify and respond to your request.

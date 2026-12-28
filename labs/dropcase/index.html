@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en" data-poster="gloss">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>Dropcase</title>
+    <meta name="theme-color" content="#f5f0e5" />
+    <meta name="description" content="Make words from falling letters." />
+    <link rel="manifest" href="manifest.json" />
+    <link rel="icon" type="image/svg+xml" href="icon.svg" />
+    <link rel="preload" href="./assets/gloss.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="modulepreload" href="./vendor/three.webgpu.min.js" />
+    <link rel="modulepreload" href="./vendor/three.core.min.js" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <symbol id="arrow" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7" /></symbol>
+      <symbol id="down" viewBox="0 0 24 24"><path d="M12 2v14m-6-6 6 6 6-6M4 21h16" /></symbol>
+      <symbol id="again" viewBox="0 0 24 24">
+        <path d="M3.5 4v6h6M4 10a8.3 8.3 0 1 1 1.3 7" />
+      </symbol>
+      <symbol id="play" viewBox="0 0 24 24">
+        <path d="M6.5 4.5 19 12 6.5 19.5Z" fill="currentColor" />
+      </symbol>
+      <symbol id="search" viewBox="0 0 24 24">
+        <circle cx="10" cy="10" r="6.8" />
+        <path d="m15 15 5.6 5.6" />
+      </symbol>
+      <symbol id="pause" viewBox="0 0 24 24"><path d="M8.5 5v14m7-14v14" stroke-width="4" /></symbol>
+      <symbol id="speaker" viewBox="0 0 24 24">
+        <path d="M3 9h4l5-4v14l-5-4H3zM16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14" />
+      </symbol>
+      <symbol id="mute" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 9l6 6m0-6-6 6" /></symbol>
+      <symbol id="help" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M9.4 9a2.65 2.65 0 1 1 4.3 2.1c-1.4 1.1-1.7 1.3-1.7 2.8M12 17h.01" stroke-linecap="round" />
+      </symbol>
+      <symbol id="book" viewBox="0 0 24 24">
+        <path d="M12 6C9 4 5 4 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14" />
+      </symbol>
+      <symbol id="close" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5" /></symbol>
+    </svg>
+    <main id="game" class="loading splash" aria-label="Dropcase word game">
+      <h1 class="sr-only">Dropcase</h1>
+      <header>
+        <div class="identity">
+          <canvas class="brand" width="408" height="144" aria-hidden="true">Dropcase</canvas>
+        </div>
+        <div class="tools">
+          <button data-action="pause" aria-label="Pause" title="Pause (Esc)">
+            <svg><use href="#pause" /></svg>
+          </button>
+        </div>
+      </header>
+      <section id="case" aria-label="Playing field">
+        <div id="well" role="img" aria-label="Letter board, six columns and ten rows">
+          <i></i><i></i><i></i><i></i>
+          <div id="guide" aria-hidden="true">↓</div>
+          <canvas id="board" aria-hidden="true"></canvas>
+          <canvas id="dust" aria-hidden="true"></canvas>
+          <div id="status">Loading letters…</div>
+        </div>
+      </section>
+      <div class="welcome">
+        <p>Make words from falling letters.</p>
+        <button class="key red" data-action="start" disabled>Play</button>
+        <button class="daily-link" data-action="daily" disabled>
+          <img src="assets/menu-star.png" alt="" width="64" height="64">
+          <span>Daily Challenge <b>×2</b></span>
+          <small></small>
+        </button>
+        <div class="home-tools">
+          <button data-action="rankings"><img src="assets/menu-cup.png" alt="">Rankings</button>
+          <button data-action="pause"><img src="assets/menu-gear.png" alt="">Settings</button>
+        </div>
+      </div>
+      <section id="proof" aria-label="Game information">
+        <div class="totals">
+          <small>Score</small>
+          <div class="readout"><strong id="score" class="sr-only">0</strong></div>
+        </div>
+        <div class="queue">
+          <small>Next</small>
+          <div class="readout"><span id="next" class="sr-only"></span></div>
+        </div>
+        <div id="clue" role="status" hidden></div>
+        <button id="daily-hint" aria-label="Show daily hint" aria-controls="clue" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a7 7 0 0 0-5 12c1 1 1.5 2 1.5 3h7c0-1 .5-2 1.5-3A7 7 0 0 0 12 2ZM9 18.5h6v1.7H9ZM10 21.5h4a2.5 2.5 0 0 1-4 0Z"/></svg>
+        </button>
+        <div id="meaning" role="status" aria-atomic="true" hidden></div>
+        <div id="match">
+          <small id="phase">On drop</small>
+          <div id="reading"><b id="words"></b><b id="points"></b></div>
+          <small id="multiplier"></small>
+        </div>
+      </section>
+    </main>
+    <div id="announce" role="status" class="sr-only"></div>
+    <dialog id="overlay" aria-labelledby="heading">
+      <section class="page">
+        <div class="page-head">
+          <h2 id="heading" tabindex="-1"></h2>
+          <button class="close" data-action="close" aria-label="Close">
+            <svg><use href="#close" /></svg>
+          </button>
+        </div>
+          <div class="styles" role="group" aria-label="Poster style">
+            <button data-choice="gloss" aria-label="Gloss poster" title="Gloss (1)" aria-pressed="true">
+              <span aria-hidden="true">A</span>
+            </button>
+            <button data-choice="relief" aria-label="Relief poster" title="Relief (2)" aria-pressed="false">
+              <span aria-hidden="true">A</span>
+            </button>
+            <button data-choice="punch" aria-label="Punch poster" title="Punch (3)" aria-pressed="false">
+              <span aria-hidden="true">A</span>
+            </button>
+          </div>
+        <div id="content"></div>
+        <div id="actions"></div>
+      </section>
+    </dialog>
+    <noscript>Enable JavaScript to play Dropcase.</noscript>
+    <script type="module" src="game.mjs"></script>
+  </body>
+</html>

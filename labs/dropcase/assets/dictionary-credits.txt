@@ -1,0 +1,13 @@
+DROPCASE • English dictionary
+
+Definitions are selected from WordNet 3.1 and shortened for play.
+Some inflected spellings use a definition of their WordNet root.
+Words without an entry remain playable.
+
+WordNet 3.1, Princeton University
+https://wordnet.princeton.edu/
+https://wordnetcode.princeton.edu/wn3.1.dict.tar.gz
+The full WordNet 3.1 license is included as wordnet-LICENSE.txt
+and embedded in the glossary.
+
+The playable word list has its own license in words-LICENSE.txt.
