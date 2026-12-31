@@ -646,20 +646,23 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
         }
     }
 
-    private fun homeMenu(x: Float, h: Float) {
-        val width = min(stage.w-40,346f)
+    private fun homeMenu(x: Float) {
+        val layout = stage.home
+        val width = layout.menuWidth
         val left = x-width/2
-        val gap = if (h < 660) 12f else 19f
-        val height = if (h < 660) 88f else 98f
-        val footer = h - 24 - 23
-        val playY = min(h*.55f,footer-23-height-27-32)
-        val playStart = controls.childCount + 1
-        label("MAKE WORDS FROM FALLING LETTERS",x,playY-34-gap,stage.w,22f,10f,true)
-        primary("Play",playY,width,::start)
+        val height = layout.dailyHeight
+        val subtitle = if (poster == Poster.PUNCH) "MAKE WORDS FROM FALLING LETTERS." else "Make words from falling letters."
+        label(subtitle,x,layout.subtitleY,width,layout.subtitleHeight,layout.subtitleSize.toFloat()).apply {
+            includeFontPadding = false
+            maxLines = 1
+            setAutoSizeTextTypeUniformWithConfiguration(13,layout.subtitleSize,1,android.util.TypedValue.COMPLEX_UNIT_DIP)
+        }
+        val playStart = controls.childCount
+        primary("Play",layout.playY,width,::start)
         val cardStart = controls.childCount
         splashDay = System.currentTimeMillis()/86400000L
         val hint = hint(target(splashDay)).replace(" letters", "\u00a0letters")
-        val mid = (playY+27+footer-23)/2
+        val mid = layout.dailyY
         val cool = poster == Poster.RELIEF
         val edge = opaque(if (cool) 0x80bdb6 else 0xe4a02a)
         val radius = if (poster == Poster.GLOSS) 24f else 6f
@@ -726,8 +729,8 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
         })
         val half = (width-12)/2
         val toolsStart = controls.childCount
-        secondary("Rankings","cup",left+half/2,footer,half,click=::rankings)
-        secondary("Settings","gear",x+6+half/2,footer,half) { show(Screen.PAUSE) }
+        secondary("Rankings","cup",left+half/2,layout.footerY,half,click=::rankings)
+        secondary("Settings","gear",x+6+half/2,layout.footerY,half) { show(Screen.PAUSE) }
         if (!reduced) for (i in playStart until controls.childCount) {
             val delay = when {
                 i < cardStart -> 80L
@@ -771,8 +774,9 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
         }
         if (screen == Screen.SPLASH || screen == Screen.PAUSE) {
             val home = screen == Screen.SPLASH
-            val width = if (home) min(s.w,660f) else minOf(s.w*.85f,h*.54f,510f)
-            val y = if (home) min(h*.32f,max(h*.16f,h-390)) else h*.21f
+            val width = if (home) s.home.logoUnit*6.8f else minOf(s.w*.85f,h*.54f,510f)
+            val height = if (home) s.home.logoUnit*1.6f else width*.28f
+            val y = if (home) s.home.logoY else h*.21f
             val scene = scenes.getValue(poster)
             scene.tapTime = -10f
             val target = View(this)
@@ -793,13 +797,13 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
                 }
                 true
             }
-            controls.addView(target,FrameLayout.LayoutParams(dp(width),dp(width*.28f)).apply {
+            controls.addView(target,FrameLayout.LayoutParams(dp(width),dp(height)).apply {
                 leftMargin = dp(x-width/2)
-                topMargin = dp(y-width*.14f)
+                topMargin = dp(y-height/2)
             })
         }
         when (screen) {
-            Screen.SPLASH -> homeMenu(x,h)
+            Screen.SPLASH -> homeMenu(x)
             Screen.GAME -> {
                 play?.run?.takeIf { it.challenge }?.let { run ->
                     clue = label(hint(run.target),x,s.clueY,s.clueWidth,48f,14f).apply {

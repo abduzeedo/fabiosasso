@@ -72,6 +72,31 @@ struct Stage: Equatable {
     var nextSize: Float { min(35 * hudScale, stripWidth * 0.092 * hudScale) }
     var nextX: Float { stripRight - 1.8 * nextSize }
     var headerY: Float { 20 * hudScale }
+    var home: HomeLayout { HomeLayout(width: width, height: height) }
+}
+
+struct HomeLayout {
+    static let subtitleHeight: Float = 32
+    let menuWidth: Float
+    let logoUnit: Float
+    let logoY: Float
+    let subtitleY: Float
+    let playY: Float
+    let dailyHeight: Float
+    let dailyY: Float
+    let footerY: Float
+
+    init(width: Float, height: Float) {
+        menuWidth = max(1, min(346, width - 40))
+        logoUnit = min(width / 6.85, height * 0.11, 102)
+        dailyHeight = height < 660 ? 88 : 98
+        footerY = height - 47
+        dailyY = footerY - 23 - 14 - dailyHeight / 2
+        let dailyTop = dailyY - dailyHeight / 2
+        playY = min(height * 0.49, dailyTop - 27 - 18)
+        subtitleY = playY - 27 - 34 - Self.subtitleHeight / 2
+        logoY = subtitleY - Self.subtitleHeight / 2 - 8 - logoUnit * 0.76
+    }
 }
 
 @MainActor
@@ -414,13 +439,14 @@ final class Studio: ObservableObject {
         switch screen {
         case .help: return Guide.example(lesson, reduced ? 1.5 : sceneTime, stage)
         case .splash:
-            let unit = min(stage.width / 6.85, stage.height * 0.12, 97)
+            let home = stage.home
+            let unit = home.logoUnit
             return catalog.title.enumerated().compactMap { index, item in
                 guard let letter = item.letter.first else { return nil }
                 let progress = reduced ? 1 : clamp((sceneTime - Float(index) * 0.028) / 0.42)
                 let lift = sin(progress * .pi) * (1 - progress)
                 let x = stage.width / 2 + (item.x - 2.5) * unit
-                let y = min(stage.height * 0.32, max(stage.height * 0.16, stage.height - 390)) + (item.y - 0.45 - 0.34 * (1 - ease(progress))) * unit
+                let y = home.logoY + (item.y - 0.45 - 0.34 * (1 - ease(progress))) * unit
                 var pose = LetterPose(letter: letter, x: x, y: y, scale: 0.78 + 0.22 * ease(progress),
                                       sx: item.sx, sy: item.sy, rx: lift * 0.55, ry: -lift * 0.28,
                                       roll: item.rz, lift: lift * 0.23)
@@ -734,9 +760,10 @@ struct DropcaseView: View {
                     .transition(.opacity.combined(with: .offset(y: reduced ? 0 : 14)))
                 if studio.screen == .splash || studio.screen == .pause {
                     let home = studio.screen == .splash
-                    let y = home ? min(stage.height * 0.32, max(stage.height * 0.16, stage.height - 390)) : stage.height * 0.21
-                    let width = home ? min(stage.width, 660) : min(stage.width * 0.85, stage.height * 0.54, 510)
-                    Color.clear.frame(width: CGFloat(width), height: CGFloat(width * 0.28))
+                    let y = home ? stage.home.logoY : stage.height * 0.21
+                    let width = home ? stage.home.logoUnit * 6.8 : min(stage.width * 0.85, stage.height * 0.54, 510)
+                    let height = home ? stage.home.logoUnit * 1.6 : width * 0.28
+                    Color.clear.frame(width: CGFloat(width), height: CGFloat(height))
                         .contentShape(Rectangle())
                         .onTapGesture { point in studio.shakeTitle(point.x / CGFloat(width)) }
                         .position(x: CGFloat(stage.width / 2), y: CGFloat(y))
@@ -1074,20 +1101,21 @@ struct DropcaseView: View {
     }
 
     private func home(_ stage: Stage) -> some View {
-        let w = min(346, CGFloat(stage.width)-40)
-        let small = stage.height < 660
-        let gap: CGFloat = small ? 12 : 19
+        let layout = stage.home
+        let w = CGFloat(layout.menuWidth)
         let height = CGFloat(stage.height)
-        let card: CGFloat = small ? 88 : 98
-        let footer = height - 24 - 23
-        let play = min(height * 0.55, footer - 23 - card - 27 - 32)
-        let middle = (play + 27 + footer - 23) / 2
+        let card = CGFloat(layout.dailyHeight)
         return ZStack {
-            Text("Make words from falling letters").modifier(Ledger())
-                .position(x: w/2, y: play - 34 - gap)
+            Text(style == .punch ? "MAKE WORDS FROM FALLING LETTERS." : "Make words from falling letters.")
+                .font(style.display(21))
+                .multilineTextAlignment(.center)
+                .lineLimit(1)
+                .minimumScaleFactor(0.68)
+                .frame(width: w, height: CGFloat(HomeLayout.subtitleHeight))
+                .position(x: w/2, y: CGFloat(layout.subtitleY))
             primary("Play", width: w, action: studio.start)
                 .modifier(MenuArrival(delay: 0.08))
-                .position(x: w/2, y: play)
+                .position(x: w/2, y: CGFloat(layout.playY))
             if let config = RankingsConfig.shared {
                 TimelineView(.periodic(from: .now, by: 1)) { _ in
                     Button { studio.begin(challenge: true) } label: {
@@ -1111,7 +1139,7 @@ struct DropcaseView: View {
                     }.buttonStyle(ChallengeKey(poster: style)).accessibilityIdentifier("daily-challenge")
                 }.frame(width: w, height: card)
                     .modifier(MenuArrival(delay: 0.15))
-                    .position(x: w/2, y: middle)
+                    .position(x: w/2, y: CGFloat(layout.dailyY))
             }
             HStack(spacing: 12) {
                 Button(action: studio.rankings) { menuLabel("Rankings", "cup") }
@@ -1119,7 +1147,7 @@ struct DropcaseView: View {
             }.buttonStyle(SecondaryKey(poster: style))
                 .frame(width: w, height: 46)
                 .modifier(MenuArrival(delay: 0.22))
-                .position(x: w/2, y: footer)
+                .position(x: w/2, y: CGFloat(layout.footerY))
         }.frame(width: w, height: height)
             .position(x: CGFloat(stage.width/2), y: height/2)
     }

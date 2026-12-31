@@ -576,14 +576,13 @@ summary {
   display: none;
 }
 #game.splash {
-  --u: min(14.48vw, 16svh, 144px);
-  height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
-  min-height: 340px;
-  grid-template-rows: minmax(0, 1fr) max(calc(45% + 27px), 266px);
+  --u: min(14.48vw, 11svh, 102px);
+  min-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  grid-template-rows: minmax(max-content, 4fr) auto minmax(max-content, 6fr);
+  padding-bottom: 24px;
 }
 .splash #case {
-  align-self: center;
-  margin-bottom: 36px;
+  align-self: end;
 }
 .splash .brand,
 .splash .progress,
@@ -594,47 +593,48 @@ summary {
   display: none;
 }
 .splash #well {
-  height: calc(2 * var(--u));
+  height: calc(1.65 * var(--u));
   background: none;
   cursor: default;
 }
 .splash #board {
-  height: 120%;
-  top: -10%;
+  height: calc(2.4 * var(--u));
+  top: calc(-0.375 * var(--u));
 }
-.splash .welcome {
+.splash .welcome { display: contents; }
+.splash :is(.welcome-intro, .welcome-footer) {
   display: grid;
-  justify-items: center;
-  position: relative;
-  grid-row: 2;
-  width: min(346px, 90vw);
-  align-items: center;
-  grid-template-rows: 54px 1fr 48px;
-  margin-bottom: 24px;
+  width: min(346px, 100% - 40px);
 }
-.splash .daily-link { grid-row: 2; }
-.splash .home-tools { grid-row: 3; }
+.splash .welcome-intro {
+  grid-row: 2;
+  gap: 40px;
+}
+.splash .welcome-footer {
+  grid-row: 3;
+  align-self: end;
+  gap: 14px;
+  margin-top: 24px;
+}
 @keyframes menu-arrival {
   from { opacity: 0; translate: 0 12px; }
   to { opacity: 1; translate: 0 0; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .splash .welcome > :is(button,.home-tools) {
+  .splash .welcome :is(button.key, .daily-link, .home-tools) {
     animation: menu-arrival .5s cubic-bezier(.2,.84,.3,1.22) .08s backwards;
   }
   .splash .welcome .daily-link { animation-delay: .15s; }
   .splash .welcome .home-tools { animation-delay: .22s; }
 }
 .welcome p {
-  position: absolute;
-  bottom: calc(100% + 18px);
-  width: 100%;
   font:
-    400 clamp(18px, 2.7svh, 25px) / 1.25 var(--face),
+    400 clamp(14px, 4.7vw, 22px) / 1.2 var(--face),
     sans-serif;
   letter-spacing: -0.015em;
   margin: 0;
   text-align: center;
+  white-space: nowrap;
 }
 .welcome .key {
   font:
@@ -1767,13 +1767,13 @@ body:has(#overlay[open]) #game {
 }
 @media (max-height: 540px) {
   .daily-link { padding-block: 4px; }
-  .splash .welcome p { display: none; }
   #game.splash {
-    --u: min(14vw, 13svh);
-    grid-template-rows: 1fr 230px;
+    --u: min(14vw, 10svh);
+    padding-bottom: 12px;
   }
-  .splash #case { margin: 0; }
-  .splash .welcome { margin-bottom: 12px; }
+  .splash .welcome-intro { gap: 24px; }
+  .splash .welcome-footer { gap: 10px; margin-top: 16px; }
+  .welcome .key { --height: 46px; }
 }
 
 .splash #well, [data-page='pause'] .specimen { cursor: pointer; }

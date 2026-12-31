@@ -38,6 +38,21 @@ class Stage(val w: Float, val h: Float) {
     val nextSize = min(35f,strip*.092f) * hud
     val next = w-edge-1.8f*nextSize
     val headerEdge = if (wide) edge else 17f
+    val home = HomeLayout(w,h)
+}
+
+class HomeLayout(width: Float, height: Float) {
+    private val compact = height < 480f
+    val menuWidth = max(1f,min(346f,width-40f))
+    val logoUnit = minOf(width/6.85f,height * if (compact) .075f else .11f,102f)
+    val dailyHeight = if (compact) 72f else if (height < 660f) 88f else 98f
+    val footerY = height - if (compact) 35f else 47f
+    val dailyY = footerY - 23f - (if (compact) 10f else 14f) - dailyHeight/2
+    val playY = min(height*.49f,dailyY-dailyHeight/2-27f-(if (compact) 10f else 18f))
+    val subtitleHeight = if (compact) 28f else 32f
+    val subtitleSize = if (compact) 18 else 21
+    val subtitleY = playY - 27f - (if (compact) 20f else 34f) - subtitleHeight/2
+    val logoY = subtitleY - subtitleHeight/2 - (if (compact) 4f else 8f) - logoUnit*.76f
 }
 
 private class Glyph(json: JSONObject) {
@@ -166,10 +181,10 @@ class Scene(assets: AssetManager, val style: Poster, private val wobble: DeviceW
         val poses = when (screen) {
             Screen.GAME -> game(s,requireNotNull(play))
             Screen.SPLASH -> title.mapIndexed { i, p ->
-                val u = minOf(s.w / 6.85f,s.h*.12f,97f)
+                val u = s.home.logoUnit
                 val t = if (reduced) 1f else clamp((time - i*.028f)/.42f)
                 val lift = sin(t*PI_F)*(1-t)
-                p.copy(x=s.w/2+(p.x-2.5f)*u,y=min(s.h*.32f,max(s.h*.16f,s.h-390))+(p.y-.45f-.34f*(1-ease(t)))*u,
+                p.copy(x=s.w/2+(p.x-2.5f)*u,y=s.home.logoY+(p.y-.45f-.34f*(1-ease(t)))*u,
                     scale=u*(.78f+.22f*ease(t)),rx=lift*.55f,ry=-lift*.28f,lift=lift*.23f).also {
                     if (!reduced) animateTitle(it,i,title.size,u,time)
                     wobble.apply(it,i,u)
